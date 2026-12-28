@@ -1,0 +1,28 @@
+        <p>Upload the CSV from schwab.com to <a href="/">Local Ledger</a>, check the account suggested for each line, and download a journal that ledger and hledger can read. You do not need to edit the file first. This covers Schwab checking accounts, not brokerage trades.</p>
+
+        <h2>1. Download the CSV</h2>
+        <p>Sign in to schwab.com, open the transaction history of your checking account, choose your dates, and export it as CSV.</p>
+
+        <h2>2. Upload it</h2>
+        <p>Schwab puts withdrawals and deposits in separate columns:</p>
+        <pre class="response">"Date","Status","Type","CheckNumber","Description","Withdrawal","Deposit","RunningBalance"
+"01/15/2025","Posted","ACH","","ACME PAYROLL","","$2,400.00","$3,120.55"
+"01/12/2025","Posted","VISA","","CITY WATER UTILITY","$64.20","","$720.55"</pre>
+        <p>Some Schwab files also have a title above the column names or notes between the rows. Those are skipped.</p>
+
+        <h2>3. Check the accounts and download the journal</h2>
+        <pre class="response">2025-01-12  2025-01-12; CITY WATER UTILITY; VISA  ;
+    Expenses:Utilities
+    Assets:Checking:Bank Account            $-64.20
+
+2025-01-15  2025-01-15; ACME PAYROLL; ACH  ;
+    Income:Salary
+    Assets:Checking:Bank Account            $2400.00</pre>
+        <p>You can replace <code>Assets:Checking:Bank Account</code> with your own account name, and the app remembers it.</p>
+
+        <h2>What to check on a checking statement</h2>
+        <ul>
+          <li><strong>Categories.</strong> The AI learned from card purchases, so expect more mistakes here than on a card statement.</li>
+          <li><strong>Card payments.</strong> If you also import your card statements, leave the card payments out of one of the files, or they will count twice.</li>
+          <li><strong>Balances.</strong> The journal has only the dates you exported. Add an opening balance to match Schwab's running balance.</li>
+        </ul>

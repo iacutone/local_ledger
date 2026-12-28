@@ -1,0 +1,28 @@
+        <p>hledger can import CSV files by itself, but you write a rules file for each bank and a rule for each merchant. <a href="/">Local Ledger</a> suggests an account for every merchant instead, lets you correct them in your browser, and gives you a journal hledger can read.</p>
+
+        <h2>Which should you use?</h2>
+        <div class="scroll"><table>
+          <tr><th></th><th>hledger rules file</th><th>Local Ledger</th></tr>
+          <tr><td>Setup</td><td>Write rules for each bank</td><td>None for Chase and Schwab. Pick the columns once for other banks</td></tr>
+          <tr><td>New merchants</td><td>Unknown until you add a rule</td><td>Suggested, then checked by you</td></tr>
+          <tr><td>Same result every time</td><td>Yes</td><td>For merchants you have ticked</td></tr>
+          <tr><td>Where it runs</td><td>Your computer</td><td>This site, or your computer if you run the code</td></tr>
+        </table></div>
+        <p>If you like scripting your imports, <a href="https://hledger.org/import-csv.html">hledger's CSV import</a> is a good choice. Local Ledger suits a first import, a year of old statements, or anyone who does not want to maintain rules.</p>
+
+        <h2>Convert and check a file</h2>
+        <ol>
+          <li>Choose the CSV and check the suggested accounts.</li>
+          <li>If you already have a journal, click "Use my account names" and choose it. The suggestions switch to your names, and the journal stays in your browser.</li>
+          <li>Download the journal and check it with hledger:</li>
+        </ol>
+        <pre class="response">$ hledger -f credit-card1234.ledger check
+$ hledger -f credit-card1234.ledger balance
+            $-500.00  Assets:Checking:Bank Account
+              $82.17  Expenses:Food:Groceries
+             $-18.99  Expenses:Online Services:Amazon
+              $41.05  Expenses:Transportation:Gas
+             $395.77  Liabilities:Credit Card 1234
+--------------------
+                   0</pre>
+        <p>This was run with hledger 2.0.3. To add the file to your main journal, put <code>include credit-card1234.ledger</code> in it.</p>

@@ -1,0 +1,37 @@
+[Unit]
+Description=laya-serve, the classifier behind Local Ledger
+# Docker creates the address laya listens on.
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=laya
+Group=laya
+WorkingDirectory=/opt/laya
+Environment=LAYA_PRELOAD=1
+Environment=LAYA_DEVICE=cpu
+# Docker's bridge address: containers can reach it, the internet cannot.
+Environment=LAYA_HOST=172.17.0.1
+Environment=LAYA_PORT=8000
+# Serve only the fine-tuned model, under the name the app asks for.
+Environment=LAYA_MODELS=ledger
+Environment='LAYA_EXTRA_MODELS={"ledger": "/opt/laya/tuned"}'
+Environment=HF_HUB_OFFLINE=1
+ExecStart=/opt/laya/venv/bin/laya-serve
+Restart=always
+RestartSec=5
+SyslogIdentifier=laya-serve
+
+# This server runs other apps. Under pressure, laya gives way first.
+CPUWeight=50
+MemoryMax=2800M
+OOMScoreAdjust=500
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

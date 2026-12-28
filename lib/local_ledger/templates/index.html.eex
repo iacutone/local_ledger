@@ -3,41 +3,58 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Convert Chase and other bank CSV exports to ledger-cli plain text accounting format using AI. Free, private, runs locally.">
-    <meta name="keywords" content="local ledger, ledger-cli, plain text accounting, bank csv converter, chase csv ledger, hledger, csv to ledger">
+    <meta name="description" content="Convert a bank or credit card CSV into a categorized ledger-cli or hledger journal. Free, no sign-up. Works with Chase, Schwab and other banks, and your statement is not kept.">
+    <meta name="keywords" content="local ledger, ledger-cli, plain text accounting, bank csv to ledger, hledger, csv converter, Chase CSV, credit card transactions, personal finance">
     <meta name="author" content="Local Ledger">
     <meta name="robots" content="index, follow">
-    
-    <title>Local Ledger - Bank CSV to Ledger-CLI Converter</title>
-    
+
+    <title>Local Ledger — Bank CSV to Ledger-CLI Converter</title>
+
+    <link rel="stylesheet" href="/site.css">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="canonical" href="https://local-ledger.com/">
-    
-    <meta property="og:title" content="Local Ledger - Bank CSV to Ledger-CLI Converter">
-    <meta property="og:description" content="Convert Chase and other bank CSV exports to ledger-cli plain text accounting format using AI. Free, private, runs locally.">
+
+    <meta property="og:title" content="Local Ledger — Bank CSV to Ledger-CLI Converter">
+    <meta property="og:description" content="Convert a bank or credit card CSV into a categorized ledger-cli or hledger journal. Free, no sign-up, and your statement is not kept.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://local-ledger.com/">
     <meta property="og:image" content="https://local-ledger.com/og-image.png">
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Local Ledger - Convert Bank CSV to Ledger Format">
+    <meta property="og:image:alt" content="Local Ledger — Convert Bank CSV to Ledger-CLI Format">
+    <meta property="og:site_name" content="Local Ledger">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Local Ledger — Bank CSV to Ledger-CLI Converter">
+    <meta name="twitter:description" content="Convert a bank or credit card CSV into a categorized ledger-cli or hledger journal. Free, no sign-up, and your statement is not kept.">
     <meta name="twitter:image" content="https://local-ledger.com/og-image.png">
+
     <script defer data-domain="local-ledger.com" src="https://plausible.iacutone.synology.me/js/script.js"></script>
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
       "name": "Local Ledger",
+      "alternateName": "local-ledger",
       "url": "https://local-ledger.com",
-      "description": "Convert Chase and other bank CSV exports to ledger-cli plain text accounting format using AI.",
+      "description": "Convert a bank or credit card CSV into a categorized ledger-cli or hledger journal. Free, no sign-up, and your statement is not kept.",
       "applicationCategory": "FinanceApplication",
       "operatingSystem": "Web",
+      "browserRequirements": "Requires a modern browser with WebSocket support",
+      "featureList": [
+        "Converts Chase, Schwab and other bank CSV exports to ledger-cli format",
+        "Suggests an account for every merchant and lets you check it",
+        "Plain text accounting output compatible with ledger-cli and hledger",
+        "Statements are not kept after processing"
+      ],
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
+      },
+      "creator": {
+        "@type": "Person",
+        "url": "https://iacut.one"
       }
     }
     </script>
@@ -45,144 +62,284 @@
   <body>
     <header class="header">
       <h1 class="site-title">Local Ledger</h1>
-      <div class="header-buttons">
-        <button onclick="openInstructionsModal()" class="btn-secondary">Instructions</button>
-        <button onclick="openAboutModal()" class="btn-secondary">About</button>
-      </div>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="#banks">Banks</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
     </header>
 
     <main class="main">
-      <p class="subtitle">Convert bank CSV exports to ledger-cli format using AI</p>
-      <div class="upload-area">
-        <input type="file" id="csvFile" accept=".csv" onchange="onFileSelected()" />
-        <button id="uploadBtn" onclick="uploadFile()" style="display:none;">Upload & Process</button>
+      <p class="subtitle">Convert a bank or credit card CSV into a categorized ledger-cli or hledger journal</p>
+      <div id="dropArea" class="drop-area">
+        <input type="file" id="csvFile" class="visually-hidden" accept=".csv,.tsv,.txt,text/csv" onchange="chooseFile(this.files[0]); this.value = '';" />
+        <label for="csvFile" class="button button-large">Choose your bank or credit card CSV</label>
+        <p>or drop the file here</p>
+        <p class="hint">Download it from your bank's website first, often under "Download" or "Export". The file is sent to the server to be read, and is <a href="#privacy">not kept</a>.</p>
       </div>
+      <button id="retryBtn" style="display:none;" onclick="processWithWebSocket(upload.csvContent, upload.filename, upload.statementType)">Try again</button>
       <div id="status" class="status"></div>
+      <div class="saved">
+        <span id="savedText" class="hint"></span>
+        <button class="btn-secondary" id="forgetBtn" onclick="forgetEverything()">Forget</button>
+      </div>
+      <section id="columns" style="display:none;">
+        <h2>Which column is which?</h2>
+        <p id="columnsReason"></p>
+        <div class="scroll"><table id="columnsSample" class="sample"></table></div>
+        <div id="columnFields" class="statement"></div>
+        <div id="columnKinds"></div>
+        <p class="hint">Your answers are saved in this browser for this bank's next statement.</p>
+        <button onclick="useColumns()">Use these columns</button>
+      </section>
+      <section id="review" style="display:none;">
+        <h2>Check the categories</h2>
+        <div class="statement">
+          <label>Statement type
+            <select id="statementType" onchange="changeStatementType(this.value)">
+              <option value="card">Credit card</option>
+              <option value="checking">Checking account</option>
+            </select>
+          </label>
+          <label>This account <select id="statementAccount"></select></label>
+          <label id="paymentField">Card is paid from <select id="paymentAccount"></select></label>
+        </div>
+        <div class="saved">
+          <span class="hint">Already keep a ledger journal?</span>
+          <button class="btn-secondary" onclick="document.getElementById('ledgerFiles').click()">Use my account names</button>
+          <input type="file" id="ledgerFiles" multiple accept=".ledger,.dat,.journal,.hledger,.txt" style="display:none;" onchange="importAccounts(this)" />
+          <span class="hint">Amounts or merchants look wrong?</span>
+          <button class="btn-secondary" onclick="changeColumns()">Change columns</button>
+        </div>
+        <p class="hint">Choose your journal and the suggestions below switch to the names you already use. The journal stays in your browser.</p>
+        <p class="hint"><span id="reviewAdvice"></span> The least certain come first. Tick the ones that look right. Ticked choices are saved in this browser and used next time.</p>
+        <label id="duplicateField" class="warning"><input type="checkbox" id="skipDuplicates" onchange="showChangeCount()" /> <span id="duplicateText"></span></label>
+        <p id="reviewWarning" class="warning" style="display:none;"></p>
+        <div id="reviewRows"></div>
+        <div class="review-bar">
+          <button id="finishBtn" onclick="finishReview()">Create journal</button>
+          <span id="reviewCount" class="hint"></span>
+        </div>
+      </section>
       <button id="downloadBtn" style="display:none;margin-top:1rem;" onclick="downloadLedger()">Download Journal</button>
       <div id="reports" style="display:none;">
         <h2>Account balances</h2>
         <div id="balance" class="response"></div>
       </div>
       <div id="response" class="response" style="display:none;"></div>
-    </main>
 
-    <!-- Instructions Modal -->
-    <div id="instructionsModal" class="modal" style="display:none;">
-      <div class="modal-content">
-        <span class="close" onclick="closeInstructionsModal()">&times;</span>
-        <h2>Instructions</h2>
-        
-        <h3>How to Use</h3>
+      <article class="prose">
+        <h2 id="how">How it works</h2>
+        <p>Local Ledger turns the CSV file your bank lets you download into a journal for <a href="https://ledger-cli.org/">ledger</a> or <a href="https://hledger.org/">hledger</a>, the plain text accounting programs. There are no rules files to write.</p>
         <ol>
-          <li>Download your credit card or bank statement as a CSV file</li>
-          <li>Click "Choose File" and select your CSV</li>
-          <li>Click "Upload & Process" to convert to ledger format</li>
-          <li>Download the journal file if you want to keep it</li>
+          <li>Download a statement from your bank as CSV.</li>
+          <li>Choose the file above, or drop it on the page.</li>
+          <li>Check the account suggested for each merchant. The least certain come first.</li>
+          <li>Create the journal, look over the balances and download it.</li>
         </ol>
+        <p>The app remembers the merchants you tick, so the next statement needs less checking. If you already keep a journal, choose it while checking and the suggestions switch to your own account names.</p>
 
-        <h3>Supported Banks</h3>
-        <p>This tool is optimized for <strong>Chase credit card</strong> CSV exports. Other banks may work but results may vary.</p>
+        <h3>What you get</h3>
+        <p>This line from a Chase card statement:</p>
+        <pre class="response">01/03/2025,01/05/2025,WHOLEFDS MKT 10234,Groceries,Sale,-82.17,</pre>
+        <p>becomes this journal entry:</p>
+        <pre class="response">2025-01-05  2025-01-03; WHOLEFDS MKT 10234; Groceries; Sale  ;
+    ; Checked: yes
+    Expenses:Food:Groceries
+    Liabilities:Credit Card 1234            $-82.17</pre>
 
-        <h3>Need Help?</h3>
-        <p>If you encounter any issues or would like to add support for your bank's CSV format, please reach out:</p>
-        <p style="margin-top:1rem;">
-          <a href="mailto:iacutone@protonmail.com" style="color:#4ec9b0;">iacutone@protonmail.com</a>
-        </p>
-        <p style="color:#858585;font-size:0.9rem;margin-top:1rem;">Include a sample of your CSV headers (without personal data) and I'll work on extending the model to support it.</p>
-      </div>
-    </div>
-
-    <!-- About Modal -->
-    <div id="aboutModal" class="modal" style="display:none;">
-      <div class="modal-content">
-        <span class="close" onclick="closeAboutModal()">&times;</span>
-        <h2>About Local Ledger</h2>
-        <p>Local Ledger is a tool that converts bank CSV transaction files into plain text ledger format using AI.</p>
-        
-        <h3>Why Plain Text Accounting?</h3>
-        <p>Plain text accounting offers several advantages:</p>
+        <h2 id="banks">Which banks work?</h2>
+        <p>Chase credit card and checking files and Schwab checking files work as downloaded. If the app does not recognize another bank's file, it shows you a few rows and asks which column holds the date, the merchant and the amount. It remembers the answer for that bank. Files must separate columns with commas or tabs, and amounts must use a decimal point.</p>
         <ul>
-          <li><strong>Privacy:</strong> Your financial data stays on your machine</li>
-          <li><strong>Portability:</strong> Text files work everywhere, forever</li>
-          <li><strong>Version Control:</strong> Track changes with git</li>
-          <li><strong>Flexibility:</strong> Use any text editor or tool</li>
+          <li><a href="/chase-csv-to-ledger">Convert a Chase CSV to ledger</a></li>
+          <li><a href="/schwab-csv-to-ledger">Convert a Schwab checking CSV to ledger</a></li>
+          <li><a href="/csv-to-hledger">Convert a bank CSV to hledger without a rules file</a></li>
         </ul>
 
-        <h3>How It Works</h3>
-        <p>Upload your bank's CSV export, and Local Ledger uses a local AI model (Ollama) to convert it to a ledger journal and show account balances.</p>
+        <h2 id="questions">Questions</h2>
+        <h3>How accurate are the categories?</h3>
+        <p>In my tests, about one in four new merchants needed correcting when the bank gives its own categories, as Chase cards do, and nearly half when it does not. That is why you check them before the journal is made. Merchants you have ticked before use your own choice.</p>
+        <h3>Does it work with hledger and beancount?</h3>
+        <p>hledger reads the journals as they are. Beancount uses a different syntax, so it does not.</p>
+        <h3>What if two statements overlap?</h3>
+        <p>Transactions already in an earlier journal are marked, and you can leave them out.</p>
+        <h3>Is it free?</h3>
+        <p>Yes, and there is no account to create. It is also open source: the <a href="https://github.com/iacutone/local_ledger">code is on GitHub</a>, so you can run it on your own computer.</p>
 
-        <h3>Privacy First</h3>
-        <p>All processing happens on my server. I will neither store nor view any of your personal data.</p>
+        <h2 id="privacy">Privacy</h2>
+        <p>Your CSV is sent to my server, which also runs the AI model, and is not passed to any other company. The server does not keep your statement or journal: the journal is written to a temporary file while the balances are worked out, then deleted.</p>
+        <p>Your categories, account names, bank layouts and a fingerprint of each earlier transaction are saved in your browser. "Forget" deletes them. The site counts visits with a self-hosted copy of Plausible.</p>
 
-        <p style="margin-top:2rem;"><a href="https://thoughts.iacut.one/local-ledger/" target="_blank" style="color:#4ec9b0;">Read more on the blog →</a></p>
-      </div>
-    </div>
+        <h2 id="help">Help</h2>
+        <p>If a statement does not convert, email <a href="mailto:iacutone@protonmail.com">iacutone@protonmail.com</a> with its column names, but no transactions. There is more about the project <a href="https://thoughts.iacut.one/local-ledger/">on the blog</a>.</p>
+      </article>
+    </main>
 
     <script>
       let ledgerContent = '';
       let ledgerFilename = 'credit-card.ledger';
+      let activeWebSocket = null;
+      const NEW_ACCOUNT = '__new__';
+      const LEAVE_OUT = '__leave_out__';
+      let review = null;        // the statement being checked
+      let accountChoices = [];  // names offered in every list
+      let upload = null;        // the last file, to read again as another statement type
+      let picker = null;        // the file whose columns are being chosen
+      let sentChoices = null;   // saved once the server accepts them
 
-      function onFileSelected() {
-        const fileInput = document.getElementById('csvFile');
-        const uploadBtn = document.getElementById('uploadBtn');
-        uploadBtn.style.display = fileInput.files.length > 0 ? 'inline-block' : 'none';
-      }
+      // Everything the app remembers lives only in this browser. Categories are sent
+      // with each upload so the server can reuse them, and the server does not keep them.
+      const STORE = {
+        categories: {},  // merchant -> account
+        accounts: [],    // names imported from the user's own ledger files
+        renames: {},     // the AI's account name -> the user's name for it
+        statements: {},  // statement -> the accounts it posts to
+        columns: {},     // a bank's column names -> what each column holds
+        history: []      // fingerprints of transactions already put in a journal
+      };
 
-      function uploadFile() {
-        const fileInput = document.getElementById('csvFile');
-        const file = fileInput.files[0];
-        if (!file) {
-          alert('Please select a file');
-          return;
+      function load(name) {
+        try {
+          const saved = JSON.parse(localStorage.getItem('local-ledger:' + name));
+          const usable = saved && typeof saved === 'object' && Array.isArray(saved) === Array.isArray(STORE[name]);
+          return usable ? saved : structuredClone(STORE[name]);
+        } catch (e) {
+          return structuredClone(STORE[name]);
         }
-
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          const csvContent = e.target.result;
-          processWithWebSocket(csvContent, file.name);
-        };
-        reader.readAsText(file);
       }
 
-      function processWithWebSocket(csvContent, filename) {
+      function save(name, value) {
+        try {
+          localStorage.setItem('local-ledger:' + name, JSON.stringify(value));
+        } catch (e) {
+          // Storage is blocked or full: choices still apply to this journal.
+        }
+        showSaved();
+      }
+
+      function forgetEverything() {
+        if (!confirm('Forget the categories, accounts, bank layouts and earlier transactions saved in this browser?')) return;
+        try {
+          Object.keys(STORE).forEach(function(name) { localStorage.removeItem('local-ledger:' + name); });
+        } catch (e) {}
+        showSaved();
+      }
+
+      function plural(count, one, many) {
+        return count + ' ' + (count === 1 ? one : many);
+      }
+
+      function showSaved() {
+        const parts = [
+          [Object.keys(load('categories')).length, 'merchant category', 'merchant categories'],
+          [load('accounts').length, 'account name', 'account names'],
+          [Object.keys(load('columns')).length, 'bank layout', 'bank layouts'],
+          [load('history').length, 'earlier transaction', 'earlier transactions']
+        ].filter(function(part) { return part[0]; }).map(function(part) { return plural.apply(null, part); });
+        document.getElementById('savedText').textContent = parts.length
+          ? 'Saved in this browser: ' + parts.join(', ') + '.'
+          : '';
+        document.getElementById('forgetBtn').style.display = parts.length ? 'inline-block' : 'none';
+      }
+
+      function accountsIn(text) {
+        const names = [];
+        text.split(/\r?\n/).forEach(function(line) {
+          const match = line.match(/^account\s+(.+)$/) || line.match(/^[ \t]+([^;\s].*)$/);
+          if (!match) return;
+          const name = match[1].replace(/^[*!]\s+/, '').split(/\t| {2,}|;/)[0].replace(/^[(\[]|[)\]]$/g, '').trim();
+          if (/^[\p{L}][^:]*(:[^:]+)+$/u.test(name)) names.push(name);
+        });
+        return names;
+      }
+
+      function importAccounts(input) {
+        Promise.all(Array.from(input.files).map(function(file) { return file.text(); })).then(function(texts) {
+          const found = texts.flatMap(accountsIn);
+          input.value = '';
+          if (!found.length) {
+            alert('No account names found. Choose a ledger or hledger journal.');
+            return;
+          }
+          save('accounts', Array.from(new Set(load('accounts').concat(found))).sort());
+          if (review) showReview(review.data, review);
+        });
+      }
+
+      showSaved();
+
+      function chooseFile(file) {
+        if (!file) return;
+        file.text().then(function(text) { processWithWebSocket(text, file.name); });
+      }
+
+      // Without this, a file dropped beside the area would replace the page.
+      const dropArea = document.getElementById('dropArea');
+      ['dragover', 'dragleave', 'drop'].forEach(function(type) {
+        window.addEventListener(type, function(event) {
+          if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes('Files')) return;
+          event.preventDefault();
+          dropArea.classList.toggle('dragging', type === 'dragover');
+          if (type === 'drop') chooseFile(event.dataTransfer.files[0]);
+        });
+      });
+
+      function processWithWebSocket(csvContent, filename, statementType, pickColumns, columns) {
+        upload = { csvContent: csvContent, filename: filename, statementType: statementType };
         const statusDiv = document.getElementById('status');
         const responseDiv = document.getElementById('response');
         const reportsDiv = document.getElementById('reports');
         const balanceDiv = document.getElementById('balance');
         const downloadBtn = document.getElementById('downloadBtn');
+        const finishBtn = document.getElementById('finishBtn');
         
-        statusDiv.textContent = 'Connecting...';
-        responseDiv.style.display = 'none';
-        responseDiv.textContent = '';
-        reportsDiv.style.display = 'none';
-        balanceDiv.textContent = '';
-        downloadBtn.style.display = 'none';
-        document.getElementById('uploadBtn').style.display = 'none';
-        ledgerContent = '';
-        ledgerFilename = 'credit-card.ledger';
+        statusDiv.textContent = 'Reading ' + filename + '...';
+        statusDiv.style.color = '#858585';
+        hideResults();
+        document.getElementById('retryBtn').style.display = 'none';
+        hideReview();
+        if (activeWebSocket) {
+          activeWebSocket.onmessage = activeWebSocket.onclose = null;
+          activeWebSocket.close();
+        }
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(protocol + '//' + window.location.host + '/ws');
+        activeWebSocket = ws;
 
         ws.onmessage = function(event) {
           const data = JSON.parse(event.data);
           
           if (data.type === 'progress') {
-            const msg = data.message || ('Processing batch ' + data.current + ' of ' + data.total + '...');
+            const msg = data.message || ('Categorizing merchant ' + data.current + ' of ' + data.total + '...');
             statusDiv.textContent = msg;
             statusDiv.style.color = '#858585';
-          } else if (data.type === 'progress_message') {
-            statusDiv.textContent = data.message;
-            statusDiv.style.color = '#858585';
+          } else if (data.type === 'columns') {
+            showColumns(data);
+          } else if (data.type === 'review') {
+            showReview(data);
           } else if (data.type === 'report') {
-            statusDiv.textContent = 'Done';
+            saveChoices();
+            finishBtn.disabled = false;
+            statusDiv.textContent = 'Done. You can still make changes and create the journal again.';
             statusDiv.style.color = '#858585';
             reportsDiv.style.display = 'block';
             balanceDiv.textContent = data.balance || '(no balances)';
             ledgerContent = data.journal || '';
             if (data.download) ledgerFilename = data.download;
             downloadBtn.style.display = 'inline-block';
+            downloadBtn.scrollIntoView({ behavior: 'smooth' });
+          } else if (data.type === 'invalid_accounts') {
+            finishBtn.disabled = false;
+            const names = data.ids.map(function(id) {
+              const row = review.rows.find(function(row) { return String(row.id) === id; });
+              return row ? row.merchant : id.replace('_', ' ');
+            });
+            statusDiv.textContent = 'Please choose a different account for: ' + names.join(', ');
+            statusDiv.style.color = '#f48771';
+            statusDiv.scrollIntoView({ behavior: 'smooth' });
           } else if (data.type === 'report_error') {
+            finishBtn.disabled = false;
             statusDiv.textContent = 'ledger: ' + data.message;
             statusDiv.style.color = '#f48771';
             ledgerContent = data.journal || '';
@@ -193,30 +350,420 @@
               downloadBtn.style.display = 'inline-block';
             }
           } else if (data.type === 'error') {
+            finishBtn.disabled = false;
+            document.getElementById('retryBtn').style.display = 'inline-block';
             statusDiv.textContent = 'Error: ' + data.message;
             statusDiv.style.color = '#f48771';
           }
         };
 
         ws.onopen = function() {
-          statusDiv.textContent = 'Connected. Processing...';
-          // Send CSV content first
-          ws.send(JSON.stringify({
+                    ws.send(JSON.stringify({
             action: 'process',
             csv_content: csvContent,
-            filename: filename
+            filename: filename,
+            memory: load('categories'),
+            statement: statementType,
+            columns: Object.assign(load('columns'), columns),
+            pick: pickColumns === true
           }));
-          // Then signal ready to start processing
-          ws.send(JSON.stringify({ action: 'ready' }));
-        };
-
-        ws.onerror = function(error) {
-          statusDiv.textContent = 'Error: ' + error;
         };
 
         ws.onclose = function() {
-          console.log('WebSocket closed');
+          finishBtn.disabled = true;
+          document.getElementById('retryBtn').style.display = 'inline-block';
+          // Keep a finished journal downloadable; only the review needs the connection.
+          statusDiv.textContent = 'Connection lost. Try again to make changes.';
+          statusDiv.style.color = '#f48771';
         };
+      }
+
+      function hideResults() {
+        ['response', 'reports', 'downloadBtn'].forEach(function(id) {
+          document.getElementById(id).style.display = 'none';
+        });
+        document.getElementById('response').textContent = '';
+        document.getElementById('balance').textContent = '';
+        ledgerContent = '';
+        ledgerFilename = 'credit-card.ledger';
+      }
+
+      function hideReview() {
+        document.getElementById('review').style.display = 'none';
+        document.getElementById('columns').style.display = 'none';
+        document.getElementById('reviewRows').textContent = '';
+        review = null;
+      }
+
+      function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      const COLUMN_FIELDS = [
+        ['date', 'Date'],
+        ['description', 'Merchant or description'],
+        ['amount', 'Amount, or money out'],
+        ['money_in', 'Money in, if separate'],
+        ['category', 'Category, if any'],
+        ['type', 'Kind of transaction, if any']
+      ];
+
+      function changeColumns() {
+        processWithWebSocket(upload.csvContent, upload.filename, upload.statementType, true);
+      }
+
+      function showColumns(data) {
+        picker = data;
+        document.getElementById('status').textContent = '';
+        document.getElementById('columnsReason').textContent = data.reason;
+        const table = document.getElementById('columnsSample');
+        table.textContent = '';
+        [data.labels].concat(data.sample).forEach(function(cells, index) {
+          const row = element('tr');
+          data.labels.forEach(function(_, column) {
+            row.appendChild(element(index ? 'td' : 'th', '', cells[column] || ''));
+          });
+          table.appendChild(row);
+        });
+        showColumnFields();
+        document.getElementById('columns').style.display = 'block';
+      }
+
+      function labelledSelect(text, id, options, value, pick) {
+        const label = element('label', '', text);
+        const select = element('select');
+        options.forEach(function(choice) {
+          const option = element('option', '', choice[1]);
+          option.value = choice[0];
+          select.appendChild(option);
+        });
+        select.id = id;
+        select.value = value;
+        select.onchange = function() { pick(select.value); };
+        label.appendChild(select);
+        return label;
+      }
+
+      function showColumnFields() {
+        const mapping = picker.mapping;
+        const fields = document.getElementById('columnFields');
+        const names = picker.labels.map(function(label, index) { return [String(index), label]; });
+        const chosen = function(key) { return Number.isInteger(mapping[key]); };
+        fields.textContent = '';
+        COLUMN_FIELDS.forEach(function(field) {
+          const key = field[0];
+          fields.appendChild(labelledSelect(field[1], 'column-' + key, [['', 'None']].concat(names),
+            chosen(key) ? String(mapping[key]) : '', function(value) {
+              mapping[key] = value === '' ? null : Number(value);
+              if (key === 'type') mapping.kinds = {};
+              showColumnFields();
+              document.getElementById('column-' + key).focus();
+            }));
+        });
+        if (!chosen('money_in')) {
+          fields.appendChild(labelledSelect('A positive amount is', 'column-positive',
+            [['spending', 'A purchase or withdrawal'], ['money_in', 'A refund or deposit']],
+            mapping.positive, function(value) { mapping.positive = value; }));
+        }
+        fields.appendChild(labelledSelect('Dates are written', 'column-day-first',
+          [['', 'Month first or year first'], ['yes', 'Day first']],
+          mapping.day_first ? 'yes' : '', function(value) { mapping.day_first = value === 'yes'; }));
+
+        const kinds = document.getElementById('columnKinds');
+        const values = chosen('type') ? picker.kinds[mapping.type] || [] : [];
+        kinds.textContent = '';
+        if (values.length) kinds.appendChild(element('h3', '', 'What to do with each kind'));
+        const list = element('div', 'statement');
+        values.forEach(function(value, index) {
+          list.appendChild(labelledSelect(value, 'kind-' + index,
+            [['', 'Import'], ['payment', 'Payment of this card'], ['skip', 'Leave out']],
+            mapping.kinds[value] || '', function(choice) {
+              if (choice) mapping.kinds[value] = choice; else delete mapping.kinds[value];
+            }));
+        });
+        kinds.appendChild(list);
+      }
+
+      function useColumns() {
+        const missing = COLUMN_FIELDS.slice(0, 3).filter(function(field) { return !Number.isInteger(picker.mapping[field[0]]); });
+        if (missing.length) {
+          alert('Please choose a column for: ' + missing.map(function(field) { return field[1]; }).join('; '));
+          return;
+        }
+        const columns = load('columns');
+        columns[picker.signature] = picker.mapping;
+        save('columns', columns);
+        // Pass them along too, in case the browser blocks storage.
+        processWithWebSocket(upload.csvContent, upload.filename, upload.statementType, false, columns);
+      }
+
+      function changeStatementType(type) {
+        processWithWebSocket(upload.csvContent, upload.filename, type);
+      }
+
+      // A small non-cryptographic hash (cyrb53), to keep the saved history short.
+      function fingerprint(text) {
+        let a = 0xdeadbeef, b = 0x41c6ce57;
+        for (let i = 0; i < text.length; i++) {
+          a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+          b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+        }
+        a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+        b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+        return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+      }
+
+      // Two identical purchases on one day are both real, so number them: only as
+      // many as an earlier journal had count as duplicates.
+      function addFingerprints(transactions, statementKey) {
+        const seen = {};
+        transactions.forEach(function(tx) {
+          const text = [statementKey, tx.date, Number(tx.amount), tx.description].join('|');
+          seen[text] = (seen[text] || 0) + 1;
+          tx.print = fingerprint(text + '|' + seen[text]);
+        });
+      }
+
+      // Use the user's own name for an account: one they confirmed, or one with the
+      // same ending and no other parts, such as Expenses:Gas for Expenses:Transportation:Gas.
+      function ownName(account) {
+        const own = load('accounts');
+        const renamed = load('renames')[account];
+        if (renamed) return renamed;
+        if (!own.length || own.includes(account)) return account;
+        const parts = account.toLowerCase().split(':');
+        const matches = own.filter(function(name) {
+          const other = name.toLowerCase().split(':');
+          return other[0] === parts[0] && other[other.length - 1] === parts[parts.length - 1] &&
+            other.every(function(part) { return parts.includes(part); });
+        });
+        return matches.length === 1 ? matches[0] : account;
+      }
+
+      // The user's card with these last four digits, or their only checking account.
+      function ownStatementAccount(account, lastFour) {
+        const own = load('accounts');
+        if (own.includes(account)) return account;
+        const matches = own.filter(function(name) {
+          return account.startsWith('Assets:') ? /^assets:.*checking/i.test(name)
+            : lastFour && name.startsWith('Liabilities:') && name.endsWith(lastFour);
+        });
+        return matches.length === 1 ? matches[0] : account;
+      }
+
+      // `before` is the same review being shown again: keep what was already chosen.
+      function showReview(data, before) {
+        const statement = data.statement;
+        const key = statement.type + ':' + statement.id;
+        const remembered = load('statements')[key] || {};
+        const own = load('accounts');
+        const history = new Set(load('history'));
+        const everything = data.rows.flatMap(function(row) { return row.transactions; }).concat(data.payments);
+        everything.sort(function(a, b) { return a.id - b.id; });
+        addFingerprints(everything, key);
+        const duplicates = everything.filter(function(tx) { return history.has(tx.print); });
+
+        review = {
+          data: data,
+          key: key,
+          everything: everything,
+          duplicates: duplicates,
+          statementAccount: remembered.statement_account || ownStatementAccount(statement.account, statement.id),
+          paymentAccount: remembered.payment_account || ownStatementAccount(statement.payment_account),
+          rows: data.rows.map(function(row) {
+            const chosen = before && before.rows.find(function(old) { return old.id === row.id; });
+            if (chosen && (chosen.checked || chosen.account === LEAVE_OUT)) return chosen;
+            const account = row.source === 'guess' ? ownName(row.account) : row.account;
+            return Object.assign({}, row, { suggested: row.account, account: account, checked: row.source === 'saved' });
+          })
+        };
+        accountChoices = Array.from(new Set((own.length ? own : data.accounts).concat(
+          [review.statementAccount, review.paymentAccount],
+          review.rows.map(function(row) { return row.account; }),
+          Object.values(load('categories')).filter(function(name) { return typeof name === 'string'; })
+        ))).filter(function(name) { return name !== LEAVE_OUT; }).sort();
+
+        const list = document.getElementById('reviewRows');
+        list.textContent = '';
+        review.rows.forEach(function(row) { list.appendChild(reviewLine(row)); });
+
+        document.getElementById('statementType').value = statement.type;
+        document.getElementById('paymentField').style.display = data.payments.length ? '' : 'none';
+        accountSelect(document.getElementById('statementAccount'),
+          function() { return review.statementAccount; }, function(name) { review.statementAccount = name; });
+        accountSelect(document.getElementById('paymentAccount'),
+          function() { return review.paymentAccount; }, function(name) { review.paymentAccount = name; });
+        const hasCategories = data.rows.some(function(row) { return row.bank_category; });
+        document.getElementById('reviewAdvice').textContent = statement.type === 'card'
+          ? (hasCategories
+            ? 'The AI gets roughly one in four new merchants wrong, so look through them all.'
+            : 'This file has no bank categories to go by, so the AI gets nearly half of new merchants wrong. Look through them all.')
+          : 'The AI learned from card purchases, so expect more mistakes here. If you also import your card statements, leave out the card payments or they will count twice.';
+
+        const failed = review.rows.filter(function(row) { return row.source === 'failed'; }).length;
+        const warning = document.getElementById('reviewWarning');
+        warning.style.display = failed ? 'block' : 'none';
+        warning.textContent = 'The AI could not categorize ' + failed + ' of ' +
+          plural(review.rows.length, 'merchant', 'merchants') + ', so they are set to Expenses:Miscellaneous.';
+
+        // An overlap is probably a mistake. A complete repeat is probably on purpose.
+        document.getElementById('duplicateField').style.display = duplicates.length ? 'block' : 'none';
+        document.getElementById('skipDuplicates').checked = duplicates.length < everything.length;
+        document.getElementById('duplicateText').textContent = 'Leave out ' +
+          plural(duplicates.length, 'transaction', 'transactions') + ' already in an earlier journal';
+
+        document.getElementById('finishBtn').disabled = false;
+        document.getElementById('review').style.display = 'block';
+        document.getElementById('status').textContent = '';
+        showChangeCount();
+      }
+
+      function reviewLine(row) {
+        const line = element('div', 'review-line');
+        const details = element('div', 'review-details');
+        const select = element('select');
+        const confirmed = element('label', 'review-check');
+        const box = element('input');
+        const transactions = row.transactions;
+        const spellings = new Set(transactions.map(function(tx) { return tx.description; })).size;
+        const repeated = transactions.filter(function(tx) { return review.duplicates.includes(tx); }).length;
+        const name = element('label', 'review-name', spellings > 1 ? row.merchant : transactions[0].description);
+        const amounts = transactions.slice(0, 3).map(function(tx) { return tx.amount; }).join(', ') +
+          (transactions.length > 3 ? ', …' : '');
+
+        name.htmlFor = select.id = 'account-' + row.id;
+        details.appendChild(name);
+        if (row.source === 'saved') details.appendChild(element('span', 'badge', 'Saved by you'));
+        if (row.source !== 'saved' && row.confidence < 0.8) details.appendChild(element('span', 'badge badge-check', 'Not sure'));
+        if (repeated) details.appendChild(element('span', 'badge', repeated + ' already imported'));
+        details.appendChild(element('div', 'hint', [
+          transactions.length === 1 ? transactions[0].date : transactions.length + ' transactions', amounts, row.bank_category
+        ].filter(Boolean).join(' · ')));
+
+        box.type = 'checkbox';
+        box.id = 'check-' + row.id;
+        box.checked = row.checked;
+        box.disabled = row.account === LEAVE_OUT;
+        box.onchange = function() { row.checked = box.checked; showChangeCount(); };
+        confirmed.appendChild(box);
+        confirmed.appendChild(document.createTextNode(' Looks right'));
+
+        accountSelect(select, function() { return row.account; }, function(name) {
+          row.account = name;
+          row.checked = box.checked = name !== LEAVE_OUT;
+          box.disabled = name === LEAVE_OUT;
+          offerRename(row);
+          showChangeCount();
+        }, true);
+        line.appendChild(details);
+        line.appendChild(select);
+        line.appendChild(confirmed);
+        return line;
+      }
+
+      // When the AI uses a name the user does not have, their pick may just be their name for it.
+      function offerRename(row) {
+        const own = load('accounts');
+        if (row.source !== 'guess' || !own.length || own.includes(row.suggested) || row.account === row.suggested || row.account === LEAVE_OUT) return;
+        if (load('renames')[row.suggested]) return;
+        if (!confirm('Always use ' + row.account + ' when the AI suggests ' + row.suggested + '?')) return;
+        const renames = load('renames');
+        renames[row.suggested] = row.account;
+        save('renames', renames);
+        review.rows.forEach(function(other) {
+          if (other.suggested !== row.suggested || other.source !== 'guess' || other.checked) return;
+          other.account = row.account;
+          document.getElementById('account-' + other.id).value = row.account;
+        });
+      }
+
+      // An account list that can also take a new name. Every open list learns new names.
+      function accountSelect(select, current, pick, canLeaveOut) {
+        select.refill = function() {
+          select.textContent = '';
+          accountChoices.forEach(function(name) {
+            const option = element('option', '', name);
+            option.value = name;
+            select.appendChild(option);
+          });
+          [[NEW_ACCOUNT, 'New account…']].concat(canLeaveOut ? [[LEAVE_OUT, 'Leave out of the journal']] : [])
+            .forEach(function(extra) {
+              const option = element('option', '', extra[1]);
+              option.value = extra[0];
+              select.appendChild(option);
+            });
+          select.value = current();
+        };
+        select.onchange = function() {
+          let name = select.value;
+          if (name === NEW_ACCOUNT) {
+            name = (prompt('New account, for example Expenses:Gifts') || '').replace(/\s+/g, ' ').trim();
+            if (!name) {
+              select.value = current();
+              return;
+            }
+          }
+          pick(name);
+          if (name !== LEAVE_OUT && !accountChoices.includes(name)) {
+            accountChoices.push(name);
+            accountChoices.sort();
+            document.querySelectorAll('#review select').forEach(function(list) { if (list.refill) list.refill(); });
+          }
+        };
+        select.refill();
+      }
+
+      function leftOut() {
+        const skipDuplicates = document.getElementById('skipDuplicates').checked;
+        const omitted = review.rows.filter(function(row) { return row.account === LEAVE_OUT; })
+          .flatMap(function(row) { return row.transactions; });
+        return review.everything.filter(function(tx) {
+          return omitted.includes(tx) || (skipDuplicates && review.duplicates.includes(tx));
+        });
+      }
+
+      function showChangeCount() {
+        const ticked = review.rows.filter(function(row) { return row.checked; }).length;
+        document.getElementById('reviewCount').textContent =
+          plural(review.everything.length - leftOut().length, 'transaction', 'transactions') + ', ' +
+          ticked + ' of ' + plural(review.rows.length, 'merchant', 'merchants') + ' ticked';
+      }
+
+      function finishReview() {
+        const accounts = {};
+        const categories = {};
+        const skipped = leftOut();
+        const checked = review.rows.filter(function(row) { return row.checked; });
+        review.rows.forEach(function(row) { if (row.account !== LEAVE_OUT) accounts[row.id] = row.account; });
+        checked.forEach(function(row) { categories[row.merchant] = row.account; });
+        sentChoices = {
+          key: review.key,
+          categories: categories,
+          statement: { statement_account: review.statementAccount, payment_account: review.paymentAccount },
+          prints: review.everything.filter(function(tx) { return !skipped.includes(tx); }).map(function(tx) { return tx.print; })
+        };
+
+        hideResults();
+        document.getElementById('finishBtn').disabled = true;
+        document.getElementById('status').textContent = 'Creating journal...';
+        document.getElementById('status').style.color = '#858585';
+        activeWebSocket.send(JSON.stringify(Object.assign({
+          action: 'finish',
+          accounts: accounts,
+          checked: checked.map(function(row) { return row.id; }),
+          skip: skipped.map(function(tx) { return tx.id; })
+        }, sentChoices.statement)));
+      }
+
+      function saveChoices() {
+        const statements = load('statements');
+        statements[sentChoices.key] = sentChoices.statement;
+        save('statements', statements);
+        save('categories', Object.assign(load('categories'), sentChoices.categories));
+        save('history', Array.from(new Set(load('history').concat(sentChoices.prints))));
       }
 
       function downloadLedger() {
@@ -230,178 +777,8 @@
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }
-
-      function openAboutModal() {
-        document.getElementById('aboutModal').style.display = 'block';
-      }
-
-      function closeAboutModal() {
-        document.getElementById('aboutModal').style.display = 'none';
-      }
-
-      function openInstructionsModal() {
-        document.getElementById('instructionsModal').style.display = 'block';
-      }
-
-      function closeInstructionsModal() {
-        document.getElementById('instructionsModal').style.display = 'none';
-      }
-
-      window.onclick = function(event) {
-        const aboutModal = document.getElementById('aboutModal');
-        const instructionsModal = document.getElementById('instructionsModal');
-        if (event.target == aboutModal) {
-          closeAboutModal();
-        }
-        if (event.target == instructionsModal) {
-          closeInstructionsModal();
-        }
-      }
     </script>
 
-    <style>
-      *, *::before, *::after { box-sizing: border-box; }
-
-      body {
-        font-family: sans-serif;
-        margin: 0;
-        padding: 0;
-        background: #1e1e1e;
-        color: #d4d4d4;
-      }
-
-      /* Header */
-      .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        padding: 1rem 1.5rem;
-        border-bottom: 1px solid #3e3e42;
-      }
-
-      .site-title {
-        color: #4ec9b0;
-        font-size: 1.4rem;
-        margin: 0;
-      }
-
-      .header-buttons {
-        display: flex;
-        gap: 0.5rem;
-        flex-shrink: 0;
-      }
-
-      /* Main content */
-      .main {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 1.5rem;
-      }
-
-      .subtitle {
-        color: #858585;
-        margin: 0 0 1.5rem 0;
-        font-size: 1rem;
-      }
-
-      /* Upload area */
-      .upload-area {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.75rem;
-      }
-
-      input[type="file"] {
-        color: #d4d4d4;
-        max-width: 100%;
-      }
-
-      /* Buttons */
-      button {
-        background: #4ec9b0;
-        color: #1e1e1e;
-        border: none;
-        padding: 0.5rem 1rem;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 1rem;
-        white-space: nowrap;
-      }
-      button:hover { background: #6ed9c0; }
-
-      .btn-secondary { background: #858585; color: #1e1e1e; }
-      .btn-secondary:hover { background: #9e9e9e; }
-
-      /* Status */
-      .status { color: #858585; margin: 1rem 0; }
-
-      /* Response blocks */
-      .response {
-        white-space: pre;
-        background: #252526;
-        padding: 1.5rem;
-        border-radius: 8px;
-        margin-top: 1rem;
-        font-family: Monaco, monospace;
-        font-size: 14px;
-        line-height: 1.6;
-        overflow-x: auto;
-        border: 1px solid #3e3e42;
-        max-width: 100%;
-      }
-
-      h2 { color: #4ec9b0; margin-top: 2rem; }
-      h3 { color: #6ed9c0; font-size: 1.1rem; margin-top: 1.5rem; }
-      a { color: #4ec9b0; text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      ul, ol { line-height: 1.8; }
-
-      /* Modals */
-      .modal {
-        position: fixed;
-        z-index: 1000;
-        inset: 0;
-        overflow: auto;
-        background-color: rgba(0,0,0,0.7);
-        display: flex;
-        align-items: flex-start;
-        justify-content: center;
-        padding: 2rem 1rem;
-      }
-
-      .modal-content {
-        background-color: #252526;
-        padding: 2rem;
-        border: 1px solid #3e3e42;
-        border-radius: 8px;
-        width: 100%;
-        max-width: 700px;
-        max-height: 85vh;
-        overflow-y: auto;
-      }
-
-      .close {
-        color: #858585;
-        float: right;
-        font-size: 28px;
-        font-weight: bold;
-        cursor: pointer;
-        line-height: 20px;
-      }
-      .close:hover, .close:focus { color: #d4d4d4; }
-
-      /* Mobile */
-      @media (max-width: 600px) {
-        .header { padding: 1rem; }
-        .site-title { font-size: 1.2rem; }
-        .main { padding: 1rem; }
-        .response { font-size: 12px; padding: 1rem; }
-        button { font-size: 0.9rem; }
-      }
-    </style>
 
   </body>
 </html>

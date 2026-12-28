@@ -32,7 +32,7 @@ defmodule LocalLedger.LedgerCliTest do
   end
 
   @tag :ledger
-  test "rewrites -$ amounts, strips fences, and returns balance plus register" do
+  test "rewrites -$ amounts, strips fences, and returns the balance" do
     journal = """
     ```ledger
     #{@journal}
@@ -43,8 +43,6 @@ defmodule LocalLedger.LedgerCliTest do
     assert reports.balance =~ "Expenses:Shopping"
     assert reports.balance =~ "Liabilities:Credit Card 1234"
     assert reports.balance =~ "Assets:Checking:Bank Account"
-    assert reports.register =~ "TARGET"
-    assert reports.register =~ "AUTOMAT"
   end
 
   @tag :ledger
@@ -58,20 +56,11 @@ defmodule LocalLedger.LedgerCliTest do
     assert message =~ "balance" or message =~ "Balance"
   end
 
-  test "names the download after the card last four in the journal" do
-    assert LedgerCli.download_name(@journal, "Chase6697_Activity201912.csv") ==
-             "credit-card1234.ledger"
-  end
-
-  test "falls back to last four in the upload filename" do
-    assert LedgerCli.download_name("", "Chase6697_Activity201912.csv") == "credit-card6697.ledger"
-  end
-
-  test "does not treat the activity year as the last four" do
-    assert LedgerCli.download_name("", "Chase_Activity201912.csv") == "credit-card.ledger"
-  end
-
-  test "falls back when last four is unknown" do
-    assert LedgerCli.download_name("", "statement.csv") == "credit-card.ledger"
+  test "names the download after the statement" do
+    assert LedgerCli.download_name("Chase6697_Activity201912.csv") == "credit-card6697.ledger"
+    assert LedgerCli.download_name("XXXXXX561234_Checking.CSV", :checking) == "checking1234.ledger"
+    assert LedgerCli.download_name("Chase_Activity201912.csv") == "credit-card.ledger"
+    assert LedgerCli.download_name("Statement20250101.csv") == "credit-card.ledger"
+    assert LedgerCli.download_name(nil) == "credit-card.ledger"
   end
 end

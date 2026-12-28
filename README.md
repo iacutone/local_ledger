@@ -1,55 +1,69 @@
 # Local Ledger
 
-[Local Ledger](https://ledger.iacut.one): an application that parses your credit card csv data with the qwen2.5:7b LLM and outputs data in the Plain Text Accounting ([ledger](https://plaintextaccounting.org/)) format.
+[Local Ledger](https://local-ledger.com): an application that classifies credit card CSV transactions using [Laya](https://huggingface.co/convaiinnovations/laya) and outputs data in the Plain Text Accounting ([ledger](https://plaintextaccounting.org/)) format.
 
-- the aim of this application is to use a local LLM in order to not expose sensitive financial data
+- classification runs on the same server as the app, with no external API calls
 
 ## Dependencies
 
-- [Ollama](https://ollama.com/)
 - Elixir (via [asdf](https://asdf-vm.com/))
-- [ledger-cli](https://ledger-cli.org/) (`brew install ledger` or `apt install ledger`)
-- [ngrok](https://ngrok.com/) tunnel
+- [ledger-cli](https://ledger-cli.org/) (`brew install ledger` on macOS, `apt install ledger` on Debian/Ubuntu)
+- Python 3.10+ with [laya-serve](https://huggingface.co/convaiinnovations/laya)
 
-
-## To Run
-
-- `ollama pull qwen2.5:7b`
-- `ollama create ledger -f Modelfile`
-- `mix run --no-halt`
-- Visit `http://localhost:4000`
-- For Docker, set `OLLAMA_BASE_URL` to the static ngrok url
-
-## ngrok
-
-ngrok creates a public HTTPS tunnel to your local server, which is useful when running the app inside Docker (where `localhost` doesn't resolve to the host machine) or for sharing it over the internet.
-
-**First-time setup** — set your authtoken (from [https://dashboard.ngrok.com/get-started/your-authtoken](https://dashboard.ngrok.com/get-started/your-authtoken)) as an environment variable:
+## To Run Locally
 
 ```bash
-export NGROK_AUTHTOKEN=<your-token>
+mix deps.get
+mix run --no-halt
 ```
 
-Add that to your shell profile (`.zshrc`, etc.) so it persists. Make sure the ngrok config file (`~/Library/Application Support/ngrok/ngrok.yml` on macOS) does not have a hardcoded `authtoken` line, as it will override the env var.
+Visit `http://localhost:4000`. Without laya-serve running, transactions from merchants you have not already categorized fall back to `Expenses:Miscellaneous`.
 
-**Start the tunnel** pointing at Ollama (port 11434) using the permanent domain:
+To classify with Laya, install it with `bash scripts/setup_laya_macos.sh`, train the model (see below), then run `~/.laya/start.sh`. Without a trained model, start `~/.laya/venv/bin/laya-serve` and run the app with `LAYA_MODEL=typed-decisions`; expect far worse guesses.
+
+## Hetzner Deployment
+
+laya-serve runs on the server as a systemd service. It listens on Docker's bridge address (`172.17.0.1`), which the app's container can reach as `host.docker.internal` and the internet cannot reach at all. It needs about 2 GB of memory.
+
+1. **Send the model.** From the machine where you trained it:
+
+   ```bash
+   bash scripts/deploy_laya.sh --setup
+   ```
+
+   This installs laya-serve, adds 2 GB of swap if the server has none, uploads `~/.laya/tuned` and prints how long one merchant takes. After retraining, run it without `--setup`. The model learned from your own transactions, so it is not in this repository.
+
+2. **Add GitHub secrets** under Settings → Secrets → Actions: `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` and `HETZNER_SSH_PRIVATE_KEY`.
+
+3. **Push to `main`** or start the workflow by hand. GitHub Actions runs `kamal deploy`. It stops first if laya is not serving the model.
+
+If you change `priv/laya/question.json`, retrain and send the model before deploying the app.
+
+To look at it on the server: `systemctl status laya`, `journalctl -u laya -f`, `curl 172.17.0.1:8000/health`.
+
+## Classification Pipeline
+
+1. **Guess** — each merchant gets an account from the categories saved in your browser or, for new ones, from Laya (`POST /v1/systemone`). Store and order numbers are ignored, so one choice covers every branch
+2. **Review** — the page lists every merchant, least certain first. You fix what is wrong and tick what looks right
+3. **Journal** — the server formats the entries, marks the ticked ones `; Checked: yes`, and runs `ledger` for the balances
+
+Chase card and checking files and Schwab checking files work as downloaded. For other layouts the page asks which column is which, what a positive amount means and which kinds of row to leave out (`LocalLedger.Columns`), then remembers the answer in the browser. On checking statements, interest, payroll, transfers, card payments and ATM withdrawals are recognized by their wording; Laya only sees the remaining spending.
+
+If laya-serve is unreachable, new merchants are set to `Expenses:Miscellaneous` and the page says so.
+
+Your categories, imported account names, bank layouts and fingerprints of earlier transactions (to spot overlapping statements) are kept in your browser's `localStorage`. Categories and layouts are sent with each upload and used for that upload only. The server stores nothing.
+
+## Fine-tuning
 
 ```bash
-ngrok http --url=$NGROK_BASE_URL 11434
+python3 -I scripts/build_eval_set.py ~/ledger priv/data/eval                          # labels from your own ledger files
+~/.laya/venv/bin/python -I scripts/train_laya.py priv/data/eval --out ~/.laya/tuned   # about 9 minutes per epoch on an M1 Pro
 ```
 
-Set `OLLAMA_BASE_URL` to the permanent domain when running via Docker:
+To retrain on the 1st of each month, run `bash scripts/install_retrain_job.sh`. Save downloaded journals anywhere under `~/ledger`. The job waits for 50 new merchants you ticked, trains, and switches models only if the new one does better on held-out merchants. The old one stays in `~/.laya/tuned-previous`.
 
-```bash
-docker run -e OLLAMA_BASE_URL=https://$NGROK_BASE_URL ...
-```
+`priv/laya/question.json` holds the accounts and the question. The app, training and evaluation all read it, so retrain after changing it. `priv/laya/examples.json` holds well-known merchants for accounts your own history may barely cover: some to train on, others only to check with. Half of the training rows are repeated without a bank category, because many banks give none. The model learns from real transactions: keep it and `priv/data/` private.
 
-Using the permanent domain means `OLLAMA_BASE_URL` never needs updating after a restart.
+## License
 
-You can also inspect live traffic at the ngrok web interface: [http://localhost:4040](http://localhost:4040).
-
-## TODO
-
-- write tests
-- Fix Task timeout when chunking csv files
-- run each csv row through a classifier to have more accurate categories
+[MIT](LICENSE)

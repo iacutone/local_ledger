@@ -1,85 +1,32 @@
 defmodule LocalLedger.BatchSocket do
+  @moduledoc """
+  One visitor's session: `process` a CSV, send back guesses to review, then
+  `finish` with their corrections. They can finish again after more changes.
+  """
   @behaviour :cowboy_websocket
 
+  alias LocalLedger.{JevClient, LedgerCli, Processor}
+
   def init(req, state) do
-    # Set a long idle timeout (10 minutes)
     {:cowboy_websocket, req, state, %{idle_timeout: 600_000}}
   end
 
   def websocket_init(_state) do
     :timer.send_interval(30_000, self(), :ping)
-    {:ok, %{}}
+    {:ok, %{result: nil, filename: nil, worker_pid: nil}}
   end
+
+  # --- Incoming messages ---
 
   def websocket_handle({:text, msg}, state) do
     case JSON.decode(msg) do
-      {:ok, %{"action" => "process", "csv_content" => csv_content} = payload} ->
-        {:ok,
-         state
-         |> Map.put(:pending_csv, csv_content)
-         |> Map.put(:pending_filename, payload["filename"])}
+      {:ok, %{"action" => "process", "csv_content" => csv} = payload} when is_binary(csv) ->
+        filename = if is_binary(payload["filename"]), do: payload["filename"]
+        state = start_worker(state, &classify(&1, csv, filename, payload))
+        {:ok, %{state | result: nil, filename: filename}}
 
-      {:ok, %{"action" => "ready"}} ->
-        case Map.get(state, :pending_csv) do
-          nil ->
-            {:ok, state}
-
-          csv_content ->
-            ws_pid = self()
-            filename = Map.get(state, :pending_filename)
-
-            Task.start(fn ->
-              try do
-                batches = LocalLedger.OllamaClient.parse_csv_and_prepare_batches(csv_content)
-                total_batches = length(batches)
-
-                journal =
-                  Enum.with_index(batches, 1)
-                  |> Enum.map(fn {batch, index} ->
-                    send(ws_pid, {:batch_progress, index, total_batches})
-
-                    if index > 1 do
-                      Process.sleep(2000)
-                    end
-
-                    prompt =
-                      case filename do
-                        name when is_binary(name) and name != "" ->
-                          "Filename: #{name}\n\n#{batch}"
-
-                        _ ->
-                          batch
-                      end
-
-                    generate_with_retry(prompt, 3, ws_pid, index, total_batches)
-                  end)
-                  |> Enum.reject(&(&1 == ""))
-                  |> Enum.join("\n\n")
-
-                if String.trim(journal) == "" do
-                  send(ws_pid, {:error, "The AI model returned no data. It may be warming up - please try again in a few seconds."})
-                else
-                  send(ws_pid, {:running_ledger})
-
-                  case LocalLedger.LedgerCli.reports(journal) do
-                    {:ok, reports} ->
-                      send(ws_pid, {:report, reports, journal, LocalLedger.LedgerCli.download_name(journal, filename)})
-
-                    {:error, message} ->
-                      send(ws_pid, {:report_error, message, journal, LocalLedger.LedgerCli.download_name(journal, filename)})
-                  end
-                end
-              rescue
-                e ->
-                  send(ws_pid, {:error, "An error occurred: #{Exception.message(e)}"})
-              catch
-                :timeout ->
-                  :ok
-              end
-            end)
-
-            {:ok, state |> Map.delete(:pending_csv) |> Map.delete(:pending_filename)}
-        end
+      {:ok, %{"action" => "finish"} = choices} when state.result != nil ->
+        {:ok, start_worker(state, &finish(&1, state.result, choices, state.filename))}
 
       _ ->
         {:ok, state}
@@ -90,48 +37,17 @@ defmodule LocalLedger.BatchSocket do
     {:ok, state}
   end
 
-  def websocket_info({:batch_progress, current, total}, state) do
-    msg = JSON.encode!(%{type: "progress", current: current, total: total})
-    {:reply, {:text, msg}, state}
+  # --- Outgoing messages ---
+
+  def websocket_info({:classified, result}, state) do
+    message =
+      Map.merge(Processor.review(result), %{type: "review", accounts: JevClient.account_names()})
+
+    {:reply, {:text, JSON.encode!(message)}, %{state | result: result}}
   end
 
-  def websocket_info({:running_ledger}, state) do
-    msg = JSON.encode!(%{type: "progress_message", message: "Running ledger…"})
-    {:reply, {:text, msg}, state}
-  end
-
-  def websocket_info({:report, reports, journal, download}, state) do
-    msg =
-      JSON.encode!(%{
-        type: "report",
-        balance: reports.balance,
-        journal: journal,
-        download: download
-      })
-
-    {:reply, {:text, msg}, state}
-  end
-
-  def websocket_info({:report_error, message, journal, download}, state) do
-    msg =
-      JSON.encode!(%{
-        type: "report_error",
-        message: message,
-        journal: journal,
-        download: download
-      })
-
-    {:reply, {:text, msg}, state}
-  end
-
-  def websocket_info({:retry, index, total, retries_left}, state) do
-    msg = JSON.encode!(%{type: "progress", current: index, total: total, message: "Batch #{index} timed out, retrying (#{retries_left} left)..."})
-    {:reply, {:text, msg}, state}
-  end
-
-  def websocket_info({:error, message}, state) do
-    msg = JSON.encode!(%{type: "error", message: message})
-    {:reply, {:text, msg}, state}
+  def websocket_info({:send, message}, state) do
+    {:reply, {:text, JSON.encode!(message)}, state}
   end
 
   def websocket_info(:ping, state) do
@@ -142,19 +58,79 @@ defmodule LocalLedger.BatchSocket do
     {:ok, state}
   end
 
-  def terminate(_reason, _req, _state) do
+  def terminate(_reason, _req, state) do
+    stop_worker(state)
     :ok
   end
 
-  defp generate_with_retry(prompt, retries_left, ws_pid, index, total) do
-    result = LocalLedger.OllamaClient.generate(prompt)
+  # --- Work, run outside the socket process so it can keep answering ---
 
-    if result == "" and retries_left > 0 do
-      send(ws_pid, {:retry, index, total, retries_left})
-      Process.sleep(5_000)
-      generate_with_retry(prompt, retries_left - 1, ws_pid, index, total)
-    else
-      result
+  defp classify(ws_pid, csv, filename, payload) do
+    progress = fn current, total ->
+      send(ws_pid, {:send, %{type: "progress", current: current, total: total}})
+    end
+
+    options = [
+      progress: progress,
+      memory: payload["memory"],
+      statement: payload["statement"],
+      columns: payload["columns"],
+      pick: payload["pick"]
+    ]
+
+    case Processor.classify(csv, filename, options) do
+      {:ok, result} ->
+        send(ws_pid, {:classified, result})
+
+      {:columns, preview, reason} ->
+        send(ws_pid, {:send, Map.merge(preview, %{type: "columns", reason: reason})})
+
+      {:error, message} ->
+        send(ws_pid, {:send, %{type: "error", message: message}})
     end
   end
+
+  defp finish(ws_pid, result, choices, filename) do
+    message =
+      case Processor.journal(result, choices) do
+        {:ok, journal} ->
+          download = LedgerCli.download_name(filename, result.statement.type)
+          message = %{journal: journal, download: download}
+
+          case LedgerCli.reports(journal) do
+            {:ok, reports} -> Map.merge(message, %{type: "report", balance: reports.balance})
+            {:error, error} -> Map.merge(message, %{type: "report_error", message: error})
+          end
+
+        {:error, {:invalid, ids}} ->
+          %{type: "invalid_accounts", ids: ids}
+
+        {:error, message} ->
+          %{type: "report_error", message: message, journal: ""}
+      end
+
+    send(ws_pid, {:send, message})
+  end
+
+  defp start_worker(state, work) do
+    stop_worker(state)
+    ws_pid = self()
+
+    {:ok, pid} =
+      Task.start(fn ->
+        try do
+          work.(ws_pid)
+        rescue
+          e ->
+            message = "An error occurred: #{Exception.message(e)}"
+            send(ws_pid, {:send, %{type: "error", message: message}})
+        end
+      end)
+
+    %{state | worker_pid: pid}
+  end
+
+  # Without this, a worker outlives its closed socket.
+  defp stop_worker(%{worker_pid: pid}) when is_pid(pid), do: Process.exit(pid, :shutdown)
+  defp stop_worker(_state), do: true
 end

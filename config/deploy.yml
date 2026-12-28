@@ -3,7 +3,11 @@ image: registry.iacutone.synology.me/local_ledger
 
 servers:
   web:
-    - "5.161.60.147"
+    hosts:
+      - "5.161.60.147"
+    options:
+      # laya-serve runs on the server itself, outside the containers.
+      add-host: host.docker.internal:host-gateway
 
 registry:
   server: registry.iacutone.synology.me
@@ -25,8 +29,7 @@ env:
   clear:
     PORT: 4000
     SHELL: /bin/sh
-  secret:
-    - OLLAMA_BASE_URL
+    LAYA_BASE_URL: http://host.docker.internal:8000
 
 builder:
   arch: amd64
