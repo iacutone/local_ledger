@@ -1,5 +1,5 @@
 service: local-ledger
-image: registry.iacutone.synology.me/local_ledger
+image: local_ledger
 
 servers:
   web:
@@ -9,11 +9,10 @@ servers:
       # The classifier runs on the server itself, outside the containers.
       add-host: host.docker.internal:host-gateway
 
+# Kamal runs this registry itself during a deploy, and the server fetches the
+# image from it over SSH. Nothing else needs to be online.
 registry:
-  server: registry.iacutone.synology.me
-  username: iacutone
-  password:
-    - REGISTRY_PASSWORD
+  server: localhost:5555
 
 proxy:
   ssl: true
