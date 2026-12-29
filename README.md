@@ -44,7 +44,7 @@ To look at it on the server: `systemctl status laya`, `journalctl -u laya -f`, `
 ## Classification Pipeline
 
 1. **Guess** — each merchant gets an account from the categories saved in your browser or, for new ones, from Laya (`POST /v1/systemone`). Store and order numbers are ignored, so one choice covers every branch
-2. **Review** — the page lists every merchant, least certain first. You fix what is wrong and tick what looks right
+2. **Review** — each merchant appears as soon as it is guessed, so you can start checking right away. Once all are in, the least certain come first, unless you have already started; then a button sorts them. You fix what is wrong and tick what looks right
 3. **Journal** — the server formats the entries, marks the ticked ones `; Checked: yes`, and runs `ledger` for the balances
 
 Chase card and checking files and Schwab checking files work as downloaded. For other layouts the page asks which column is which, what a positive amount means and which kinds of row to leave out (`LocalLedger.Columns`), then remembers the answer in the browser. On checking statements, interest, payroll, transfers, card payments and ATM withdrawals are recognized by their wording; Laya only sees the remaining spending.

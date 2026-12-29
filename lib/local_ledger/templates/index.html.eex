@@ -112,9 +112,10 @@
           <button class="btn-secondary" onclick="changeColumns()">Change columns</button>
         </div>
         <p class="hint">Choose your journal and the suggestions below switch to the names you already use. The journal stays in your browser.</p>
-        <p class="hint"><span id="reviewAdvice"></span> The least certain come first. Tick the ones that look right. Ticked choices are saved in this browser and used next time.</p>
+        <p class="hint"><span id="reviewAdvice"></span> <span id="reviewOrder"></span> Tick the ones that look right. Ticked choices are saved in this browser and used next time.</p>
         <label id="duplicateField" class="warning"><input type="checkbox" id="skipDuplicates" onchange="showChangeCount()" /> <span id="duplicateText"></span></label>
         <p id="reviewWarning" class="warning" style="display:none;"></p>
+        <button class="btn-secondary" id="sortBtn" style="display:none;" onclick="sortReview()">Show the least certain first</button>
         <div id="reviewRows"></div>
         <div class="review-bar">
           <button id="finishBtn" onclick="finishReview()">Create journal</button>
@@ -310,14 +311,14 @@
         ws.onmessage = function(event) {
           const data = JSON.parse(event.data);
           
-          if (data.type === 'progress') {
-            const msg = data.message || ('Categorizing merchant ' + data.current + ' of ' + data.total + '...');
-            statusDiv.textContent = msg;
-            statusDiv.style.color = '#858585';
-          } else if (data.type === 'columns') {
+          if (data.type === 'columns') {
             showColumns(data);
           } else if (data.type === 'review') {
             showReview(data);
+          } else if (data.type === 'guess') {
+            showGuess(data);
+          } else if (data.type === 'review_done') {
+            completeReview();
           } else if (data.type === 'report') {
             saveChoices();
             finishBtn.disabled = false;
@@ -350,7 +351,7 @@
               downloadBtn.style.display = 'inline-block';
             }
           } else if (data.type === 'error') {
-            finishBtn.disabled = false;
+            finishBtn.disabled = !(review && review.ready);
             document.getElementById('retryBtn').style.display = 'inline-block';
             statusDiv.textContent = 'Error: ' + data.message;
             statusDiv.style.color = '#f48771';
@@ -554,6 +555,15 @@
         return matches.length === 1 ? matches[0] : account;
       }
 
+      // The least certain first, and the user's own earlier choices last.
+      function byCertainty(a, b) {
+        return (a.source === 'saved') - (b.source === 'saved') || a.confidence - b.confidence || a.id - b.id;
+      }
+
+      function waiting() {
+        return review.rows.filter(function(row) { return row.source === 'pending'; }).length;
+      }
+
       // `before` is the same review being shown again: keep what was already chosen.
       function showReview(data, before) {
         const statement = data.statement;
@@ -571,6 +581,9 @@
           key: key,
           everything: everything,
           duplicates: duplicates,
+          ready: Boolean(before && before.ready),      // the server has every guess
+          touched: Boolean(before && before.touched),  // so do not move the rows
+          sorted: before ? before.sorted : !data.rows.some(function(row) { return row.source === 'pending'; }),
           statementAccount: remembered.statement_account || ownStatementAccount(statement.account, statement.id),
           paymentAccount: remembered.payment_account || ownStatementAccount(statement.payment_account),
           rows: data.rows.map(function(row) {
@@ -582,13 +595,18 @@
         };
         accountChoices = Array.from(new Set((own.length ? own : data.accounts).concat(
           [review.statementAccount, review.paymentAccount],
-          review.rows.map(function(row) { return row.account; }),
+          review.rows.map(function(row) { return row.account; }).filter(Boolean),
           Object.values(load('categories')).filter(function(name) { return typeof name === 'string'; })
         ))).filter(function(name) { return name !== LEAVE_OUT; }).sort();
 
         const list = document.getElementById('reviewRows');
         list.textContent = '';
-        review.rows.forEach(function(row) { list.appendChild(reviewLine(row)); });
+        // While guesses are arriving, they are added below. Saved merchants need the
+        // least attention, so they wait until the end.
+        const loading = waiting() > 0;
+        review.rows.forEach(function(row) {
+          if (row.source !== 'pending' && !(loading && row.source === 'saved')) addLine(row);
+        });
 
         document.getElementById('statementType').value = statement.type;
         document.getElementById('paymentField').style.display = data.payments.length ? '' : 'none';
@@ -603,23 +621,71 @@
             : 'This file has no bank categories to go by, so the AI gets about half of new merchants wrong. Look through them all.')
           : 'The AI learned from card purchases, so expect more mistakes here. If you also import your card statements, leave out the card payments or they will count twice.';
 
-        const failed = review.rows.filter(function(row) { return row.source === 'failed'; }).length;
-        const warning = document.getElementById('reviewWarning');
-        warning.style.display = failed ? 'block' : 'none';
-        warning.textContent = 'The AI could not categorize ' + failed + ' of ' +
-          plural(review.rows.length, 'merchant', 'merchants') + ', so they are set to Expenses:Miscellaneous.';
-
         // An overlap is probably a mistake. A complete repeat is probably on purpose.
         document.getElementById('duplicateField').style.display = duplicates.length ? 'block' : 'none';
         document.getElementById('skipDuplicates').checked = duplicates.length < everything.length;
         document.getElementById('duplicateText').textContent = 'Leave out ' +
           plural(duplicates.length, 'transaction', 'transactions') + ' already in an earlier journal';
 
-        document.getElementById('finishBtn').disabled = false;
         document.getElementById('review').style.display = 'block';
-        document.getElementById('status').textContent = '';
+        showLoading();
+      }
+
+      function addLine(row) {
+        row.line = reviewLine(row);
+        document.getElementById('reviewRows').appendChild(row.line);
+      }
+
+      function showLoading() {
+        const left = waiting();
+        const total = review.rows.length;
+        const status = document.getElementById('status');
+        status.textContent = left
+          ? 'Categorizing: ' + (total - left) + ' of ' + plural(total, 'merchant', 'merchants') + ' ready. You can start checking them below.'
+          : '';
+        status.style.color = '#858585';
+        document.getElementById('finishBtn').disabled = !review.ready;
+        document.getElementById('reviewOrder').textContent = review.sorted ? 'The least certain come first.' : '';
+        document.getElementById('sortBtn').style.display = review.ready && !review.sorted ? 'inline-block' : 'none';
+
+        const failed = review.rows.filter(function(row) { return row.source === 'failed'; }).length;
+        const warning = document.getElementById('reviewWarning');
+        warning.style.display = failed ? 'block' : 'none';
+        warning.textContent = 'The AI could not categorize ' + failed + ' of ' +
+          plural(total, 'merchant', 'merchants') + ', so they are set to Expenses:Miscellaneous.';
         showChangeCount();
       }
+
+      function showGuess(guess) {
+        const same = function(row) { return row.id === guess.id; };
+        const answer = { account: guess.account, source: guess.source, confidence: guess.confidence };
+        const row = review.rows.find(same);
+        Object.assign(review.data.rows.find(same), answer);
+        Object.assign(row, answer, { suggested: guess.account });
+        if (row.source === 'guess') row.account = ownName(row.account);
+        learnName(row.account);
+        addLine(row);
+        showLoading();
+      }
+
+      function completeReview() {
+        review.ready = true;
+        review.rows.forEach(function(row) { if (!row.line) addLine(row); });
+        // Do not move the rows under someone who has started.
+        const busy = document.getElementById('reviewRows').contains(document.activeElement);
+        if (review.sorted || review.touched || busy) showLoading(); else sortReview();
+      }
+
+      function sortReview() {
+        const list = document.getElementById('reviewRows');
+        review.data.rows.sort(byCertainty);
+        review.rows.sort(byCertainty);
+        review.rows.forEach(function(row) { list.appendChild(row.line); });
+        review.sorted = true;
+        showLoading();
+      }
+
+      document.getElementById('reviewRows').addEventListener('change', function() { review.touched = true; });
 
       function reviewLine(row) {
         const line = element('div', 'review-line');
@@ -680,7 +746,17 @@
         });
       }
 
-      // An account list that can also take a new name. Every open list learns new names.
+      // Offer a new name in every list, except one that may be open right now.
+      function learnName(name) {
+        if (accountChoices.includes(name)) return;
+        accountChoices.push(name);
+        accountChoices.sort();
+        document.querySelectorAll('#review select').forEach(function(list) {
+          if (list.refill && list !== document.activeElement) list.refill();
+        });
+      }
+
+      // An account list that can also take a new name.
       function accountSelect(select, current, pick, canLeaveOut) {
         select.refill = function() {
           select.textContent = '';
@@ -707,11 +783,8 @@
             }
           }
           pick(name);
-          if (name !== LEAVE_OUT && !accountChoices.includes(name)) {
-            accountChoices.push(name);
-            accountChoices.sort();
-            document.querySelectorAll('#review select').forEach(function(list) { if (list.refill) list.refill(); });
-          }
+          if (name !== LEAVE_OUT) learnName(name);
+          select.refill();
         };
         select.refill();
       }
@@ -727,6 +800,10 @@
 
       function showChangeCount() {
         const ticked = review.rows.filter(function(row) { return row.checked; }).length;
+        if (!review.ready) {
+          document.getElementById('reviewCount').textContent = 'You can create the journal once every merchant is ready.';
+          return;
+        }
         document.getElementById('reviewCount').textContent =
           plural(review.everything.length - leftOut().length, 'transaction', 'transactions') + ', ' +
           ticked + ' of ' + plural(review.rows.length, 'merchant', 'merchants') + ' ticked';

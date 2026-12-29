@@ -2,8 +2,9 @@ defmodule LocalLedger.Processor do
   @moduledoc """
   The CSV → guess → review → journal pipeline.
 
-    1. `classify/3` parses the CSV and guesses an account for every merchant
-    2. `review/1` lists the guesses, least certain first
+    1. `classify/3` parses the CSV and guesses an account for every merchant,
+       reporting each guess as it is made so the user can start checking
+    2. `review/1` lists the merchants, least certain first
     3. `journal/2` applies the user's choices and formats the journal
 
   Nothing here is stored: the result lives in the visitor's socket until it closes.
@@ -17,8 +18,8 @@ defmodule LocalLedger.Processor do
           id: non_neg_integer(),
           merchant: String.t(),
           txs: [Transaction.t()],
-          account: String.t(),
-          source: :saved | :guess | :failed,
+          account: String.t() | nil,
+          source: :saved | :guess | :failed | :pending,
           confidence: float()
         }
   @type result :: %{
@@ -32,7 +33,9 @@ defmodule LocalLedger.Processor do
   Guesses an account for every merchant.
 
   Options:
-    progress:  fn(current, total) -> any, called before each merchant
+    on_start:  fn(result) -> any, called once the file is read. Merchants the
+               model still has to guess have the source `:pending`
+    on_guess:  fn(group) -> any, called as each of those is guessed, in order
     memory:    %{merchant => account}, the visitor's earlier choices from their browser
     statement: "card" or "checking", when the visitor corrects the detected type
     columns:   %{signature => mapping}, layouts the visitor has explained; see `Columns`
@@ -43,7 +46,8 @@ defmodule LocalLedger.Processor do
   @spec classify(String.t(), String.t() | nil, keyword()) ::
           {:ok, result()} | {:columns, map(), String.t()} | {:error, String.t()}
   def classify(csv_content, filename, opts \\ []) do
-    progress = Keyword.get(opts, :progress, fn _current, _total -> :ok end)
+    on_start = Keyword.get(opts, :on_start, fn _result -> :ok end)
+    on_guess = Keyword.get(opts, :on_guess, fn _group -> :ok end)
     memory = opts |> Keyword.get(:memory) |> clean_memory()
 
     with {:ok, file} <- CsvParser.parse(csv_content),
@@ -54,25 +58,25 @@ defmodule LocalLedger.Processor do
       # Keep the file's order, which group_by alone would lose.
       by_merchant = Enum.group_by(spending, &Statement.merchant(statement, &1))
       merchants = spending |> Enum.map(&Statement.merchant(statement, &1)) |> Enum.uniq()
-      total = length(merchants)
 
-      {groups, _reachable} =
-        merchants
-        |> Enum.with_index()
-        |> Enum.map_reduce(true, fn {merchant, id}, reachable ->
-          progress.(id + 1, total)
+      groups =
+        for {merchant, id} <- Enum.with_index(merchants) do
           txs = by_merchant[merchant]
-          {guess, reachable} = guess(statement, merchant, hd(txs), memory, reachable)
-          {Map.merge(guess, %{id: id, merchant: merchant, txs: txs}), reachable}
-        end)
 
-      {:ok,
-       %{
-         statement: statement,
-         groups: groups,
-         payments: payments,
-         signature: Columns.signature(file.labels)
-       }}
+          statement
+          |> known(merchant, hd(txs), memory)
+          |> Map.merge(%{id: id, merchant: merchant, txs: txs})
+        end
+
+      result = %{
+        statement: statement,
+        groups: groups,
+        payments: payments,
+        signature: Columns.signature(file.labels)
+      }
+
+      on_start.(result)
+      {:ok, %{result | groups: guess_pending(groups, on_guess)}}
     end
   end
 
@@ -193,23 +197,38 @@ defmodule LocalLedger.Processor do
     end
   end
 
-  defp guess(statement, merchant, tx, memory, reachable) do
+  # What can be told without the model.
+  defp known(statement, merchant, tx, memory) do
     case {memory[merchant], Statement.route(statement, tx)} do
-      {saved, _} when saved != nil ->
-        {%{account: saved, source: :saved, confidence: 1.0}, reachable}
+      {saved, _} when saved != nil -> %{account: saved, source: :saved, confidence: 1.0}
+      {nil, {:guess, account}} -> %{account: account, source: :guess, confidence: 0.5}
+      {nil, :classify} -> %{account: nil, source: :pending, confidence: 0.0}
+    end
+  end
 
-      {nil, {:guess, account}} ->
-        {%{account: account, source: :guess, confidence: 0.5}, reachable}
+  defp guess_pending(groups, on_guess) do
+    {groups, _reachable} =
+      Enum.map_reduce(groups, true, fn
+        %{source: :pending} = group, reachable ->
+          {guess, reachable} = guess(hd(group.txs), reachable)
+          group = Map.merge(group, guess)
+          on_guess.(group)
+          {group, reachable}
 
-      # Once laya-serve is unreachable, do not wait for a timeout on every merchant.
-      {nil, :classify} when not reachable ->
-        {failed(), false}
+        group, reachable ->
+          {group, reachable}
+      end)
 
-      {nil, :classify} ->
-        case JevClient.classify(tx) do
-          {:ok, answer} -> {Map.put(answer, :source, :guess), true}
-          {:error, reason} -> {failed(), reason != :unreachable}
-        end
+    groups
+  end
+
+  # Once laya-serve is unreachable, do not wait for a timeout on every merchant.
+  defp guess(_tx, false), do: {failed(), false}
+
+  defp guess(tx, true) do
+    case JevClient.classify(tx) do
+      {:ok, answer} -> {Map.put(answer, :source, :guess), true}
+      {:error, reason} -> {failed(), reason != :unreachable}
     end
   end
 

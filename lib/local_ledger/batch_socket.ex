@@ -2,6 +2,10 @@ defmodule LocalLedger.BatchSocket do
   @moduledoc """
   One visitor's session: `process` a CSV, send back guesses to review, then
   `finish` with their corrections. They can finish again after more changes.
+
+  The review is sent in parts, so checking can start before the model is done:
+  `review` lists every merchant, `guess` fills in one, and `review_done` means
+  `finish` will be accepted.
   """
   @behaviour :cowboy_websocket
 
@@ -40,10 +44,7 @@ defmodule LocalLedger.BatchSocket do
   # --- Outgoing messages ---
 
   def websocket_info({:classified, result}, state) do
-    message =
-      Map.merge(Processor.review(result), %{type: "review", accounts: JevClient.account_names()})
-
-    {:reply, {:text, JSON.encode!(message)}, %{state | result: result}}
+    {:reply, {:text, JSON.encode!(%{type: "review_done"})}, %{state | result: result}}
   end
 
   def websocket_info({:send, message}, state) do
@@ -66,12 +67,19 @@ defmodule LocalLedger.BatchSocket do
   # --- Work, run outside the socket process so it can keep answering ---
 
   defp classify(ws_pid, csv, filename, payload) do
-    progress = fn current, total ->
-      send(ws_pid, {:send, %{type: "progress", current: current, total: total}})
+    on_start = fn result ->
+      review = %{type: "review", accounts: JevClient.account_names()}
+      send(ws_pid, {:send, Map.merge(Processor.review(result), review)})
+    end
+
+    on_guess = fn group ->
+      guess = Map.take(group, [:id, :account, :source, :confidence])
+      send(ws_pid, {:send, Map.put(guess, :type, "guess")})
     end
 
     options = [
-      progress: progress,
+      on_start: on_start,
+      on_guess: on_guess,
       memory: payload["memory"],
       statement: payload["statement"],
       columns: payload["columns"],
