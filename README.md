@@ -37,7 +37,7 @@ The classifier runs on the server as a systemd service. It listens on Docker's b
 
    This installs the classifier, uploads `~/.local-ledger/model` and prints how long one merchant takes. After retraining, run it without `--setup`. The model learned from your own transactions, so it is not in this repository.
 
-2. **Add GitHub secrets** under Settings → Secrets → Actions: `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` and `HETZNER_SSH_PRIVATE_KEY`.
+2. **Add a GitHub secret** under Settings → Secrets → Actions: `HETZNER_SSH_PRIVATE_KEY`. No Docker registry is needed: Kamal runs a temporary one during the deploy.
 
 3. **Push to `main`** or start the workflow by hand. GitHub Actions runs `kamal deploy`. It stops first if the classifier is not running.
 

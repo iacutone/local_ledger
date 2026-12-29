@@ -25,22 +25,6 @@ jobs:
           bundler-cache: true
       - name: Install kamal gem
         run: gem install kamal
-      - name: Login to Docker Registry
-        uses: docker/login-action@v3
-        with:
-          registry: registry.iacutone.synology.me
-          # registry: ${{ secrets.DOCKER_REGISTRY_URL }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
-      - name: Create Kamal secrets file
-        run: |
-          mkdir -p .kamal
-          cat > .kamal/secrets << EOF
-          REGISTRY_USERNAME=${{ secrets.REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD=${{ secrets.REGISTRY_PASSWORD }}
-          HETZNER_HOST=5.161.60.147
-          EOF
-          chmod 600 .kamal/secrets
       - name: Setup SSH
         uses: webfactory/ssh-agent@v0.9.1
         with:
