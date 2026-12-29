@@ -159,7 +159,7 @@
 
         <h2 id="questions">Questions</h2>
         <h3>How accurate are the categories?</h3>
-        <p>In my tests, about one in four new merchants needed correcting when the bank gives its own categories, as Chase cards do, and about half when it does not. Kinds of shop I rarely use did worse than that. That is why you check them before the journal is made. Merchants you have ticked before use your own choice.</p>
+        <p>In my tests, a bit more than one in four new merchants needed correcting when the bank gives its own categories, as Chase cards do, and more than one in three when it does not. That is why you check them before the journal is made. Merchants you have ticked before use your own choice.</p>
         <h3>Does it work with hledger and beancount?</h3>
         <p>hledger reads the journals as they are. Beancount uses a different syntax, so it does not.</p>
         <h3>What if two statements overlap?</h3>
@@ -617,8 +617,8 @@
         const hasCategories = data.rows.some(function(row) { return row.bank_category; });
         document.getElementById('reviewAdvice').textContent = statement.type === 'card'
           ? (hasCategories
-            ? 'The AI gets roughly one in four new merchants wrong, so look through them all.'
-            : 'This file has no bank categories to go by, so the AI gets about half of new merchants wrong. Look through them all.')
+            ? 'The AI gets more than one in four new merchants wrong, so look through them all.'
+            : 'This file has no bank categories to go by, so the AI gets more than one in three new merchants wrong. Look through them all.')
           : 'The AI learned from card purchases, so expect more mistakes here. If you also import your card statements, leave out the card payments or they will count twice.';
 
         // An overlap is probably a mistake. A complete repeat is probably on purpose.

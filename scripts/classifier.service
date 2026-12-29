@@ -1,0 +1,30 @@
+[Unit]
+Description=The model behind Local Ledger's suggestions
+# Docker creates the address this listens on.
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=classifier
+Group=classifier
+WorkingDirectory=/opt/classifier
+Environment=HF_HUB_OFFLINE=1
+# Docker's bridge address: containers can reach it, the internet cannot.
+ExecStart=/opt/classifier/venv/bin/python -B -I /opt/classifier/current/serve_classifier.py /opt/classifier/current --host 172.17.0.1 --port 8001
+Restart=always
+RestartSec=5
+SyslogIdentifier=classifier
+
+# This server runs other apps. Under pressure, the classifier gives way first.
+CPUWeight=50
+MemoryMax=1500M
+OOMScoreAdjust=500
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -10,7 +10,7 @@ defmodule LocalLedger.Processor do
   Nothing here is stored: the result lives in the visitor's socket until it closes.
   """
 
-  alias LocalLedger.{Columns, CsvParser, JevClient, LedgerFormatter, Statement, Transaction}
+  alias LocalLedger.{Classifier, Columns, CsvParser, LedgerFormatter, Statement, Transaction}
 
   @fallback_account "Expenses:Miscellaneous"
 
@@ -222,11 +222,11 @@ defmodule LocalLedger.Processor do
     groups
   end
 
-  # Once laya-serve is unreachable, do not wait for a timeout on every merchant.
+  # Once the classifier is unreachable, do not wait for a timeout on every merchant.
   defp guess(_tx, false), do: {failed(), false}
 
   defp guess(tx, true) do
-    case JevClient.classify(tx) do
+    case Classifier.classify(tx) do
       {:ok, answer} -> {Map.put(answer, :source, :guess), true}
       {:error, reason} -> {failed(), reason != :unreachable}
     end

@@ -9,7 +9,7 @@ defmodule LocalLedger.BatchSocket do
   """
   @behaviour :cowboy_websocket
 
-  alias LocalLedger.{JevClient, LedgerCli, Processor}
+  alias LocalLedger.{Classifier, LedgerCli, Processor}
 
   def init(req, state) do
     {:cowboy_websocket, req, state, %{idle_timeout: 600_000}}
@@ -68,7 +68,7 @@ defmodule LocalLedger.BatchSocket do
 
   defp classify(ws_pid, csv, filename, payload) do
     on_start = fn result ->
-      review = %{type: "review", accounts: JevClient.account_names()}
+      review = %{type: "review", accounts: Classifier.account_names()}
       send(ws_pid, {:send, Map.merge(Processor.review(result), review)})
     end
 

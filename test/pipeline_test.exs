@@ -4,7 +4,6 @@ defmodule LocalLedger.PipelineTest do
   alias LocalLedger.{
     Columns,
     CsvParser,
-    JevClient,
     LedgerFormatter,
     Processor,
     Statement,
@@ -79,17 +78,6 @@ defmodule LocalLedger.PipelineTest do
              typed("01/02/2025,BARNES &amp; NOBLE,Sale,-5")
   end
 
-  test "shows the model neither amounts nor store numbers" do
-    tidy = &JevClient.tidy(%{description: &1, category: nil, amount: "-5"})
-
-    assert tidy.("PUBLIX  #9001 TAMPA") == %{
-             "description" => "PUBLIX TAMPA",
-             "bank_category" => ""
-           }
-
-    assert tidy.("7-11")["description"] == "7-11"
-  end
-
   test "names merchants without store and order numbers" do
     for {description, merchant} <- [
           {"STARBUCKS STORE 12345", "STARBUCKS STORE"},
@@ -106,7 +94,7 @@ defmodule LocalLedger.PipelineTest do
     end
   end
 
-  # Every row here is remembered, a payment or recognized, so laya is never called.
+  # Every row here is remembered, a payment or recognized, so the classifier is never called.
   defp classify(csv, memory, filename \\ "Chase1234.csv", opts \\ []) do
     {:ok, result} = Processor.classify(csv, filename, [memory: memory] ++ opts)
     result

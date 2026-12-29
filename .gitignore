@@ -2,3 +2,4 @@ deps/
 _build/
 .vscode/
 priv/data/
+__pycache__/

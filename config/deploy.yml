@@ -6,7 +6,7 @@ servers:
     hosts:
       - "5.161.60.147"
     options:
-      # laya-serve runs on the server itself, outside the containers.
+      # The classifier runs on the server itself, outside the containers.
       add-host: host.docker.internal:host-gateway
 
 registry:
@@ -29,7 +29,7 @@ env:
   clear:
     PORT: 4000
     SHELL: /bin/sh
-    LAYA_BASE_URL: http://host.docker.internal:8000
+    CLASSIFIER_URL: http://host.docker.internal:8001
 
 builder:
   arch: amd64

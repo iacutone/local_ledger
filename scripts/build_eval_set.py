@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn categorized ledger files into a labeled set for evaluating laya.
+"""Turn categorized ledger files into a labeled set for the classifier.
 
     python3 -I scripts/build_eval_set.py ~/ledger priv/data/eval
 
@@ -17,7 +17,7 @@ import re
 import sys
 
 E = "Expenses:"
-# Old account -> acceptable accounts in JevClient's list. None: no equivalent.
+# Old account -> acceptable accounts in the classifier's list. None: no equivalent.
 ACCOUNTS = {
     "Food:Restaurants": ["Food:Restaurants"], "Food:Bar": ["Food:Restaurants"],
     "Food:Takeout": ["Food:Restaurants", "Food:Delivery"],
@@ -72,7 +72,7 @@ HAND_LABELED = {"2019", "2020", "2021"}
 HEADER = re.compile(r"^\d{4}-\d\d-\d\d\s+(?:\d\d/\d\d/\d{4}|\d{4}-\d\d-\d\d);\s*(.*)$")
 CHECKED = re.compile(r"^\s+;\s*Checked:\s*yes\s*$", re.M)
 LISTED = {name.removeprefix(E) for name in json.loads(
-    (pathlib.Path(__file__).resolve().parent.parent / "priv/laya/question.json").read_text())["accounts"]}
+    (pathlib.Path(__file__).resolve().parent.parent / "priv/classifier/accounts.json").read_text())}
 PREFIX = re.compile(r"^(SQ|TST|PAYPAL|PY|SP|IN|CKE|FSP|EB|BT)\s*\*\s*")
 
 

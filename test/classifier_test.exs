@@ -1,9 +1,9 @@
-defmodule LocalLedger.JevClientTest do
+defmodule LocalLedger.ClassifierTest do
   use ExUnit.Case
 
-  alias LocalLedger.{BatchSocket, JevClient}
+  alias LocalLedger.{BatchSocket, Classifier}
 
-  defmodule FakeLaya do
+  defmodule FakeClassifier do
     import Plug.Conn
 
     def init(options), do: options
@@ -12,7 +12,7 @@ defmodule LocalLedger.JevClientTest do
       {:ok, body, conn} = read_body(conn)
       send(test, {:asked, JSON.decode!(body)})
 
-      answer = %{answers: %{account: %{choice: choice, answer_confidence: 0.9}}}
+      answer = %{account: choice, confidence: 0.9}
       conn |> put_resp_content_type("application/json") |> send_resp(200, JSON.encode!(answer))
     end
   end
@@ -27,38 +27,38 @@ defmodule LocalLedger.JevClientTest do
     :ok
   end
 
-  defp start_laya(choice) do
+  defp start_classifier(choice) do
     options = [port: 0, ref: __MODULE__, ip: {127, 0, 0, 1}]
 
     start_supervised!(
       {Plug.Cowboy,
-       scheme: :http, plug: {FakeLaya, test: self(), choice: choice}, options: options}
+       scheme: :http, plug: {FakeClassifier, test: self(), choice: choice}, options: options}
     )
 
-    use_laya("http://127.0.0.1:#{:ranch.get_port(__MODULE__)}")
+    use_classifier("http://127.0.0.1:#{:ranch.get_port(__MODULE__)}")
   end
 
-  defp use_laya(url) do
-    before = Application.get_env(:local_ledger, :laya_base_url)
-    Application.put_env(:local_ledger, :laya_base_url, url)
-    on_exit(fn -> Application.put_env(:local_ledger, :laya_base_url, before) end)
+  defp use_classifier(url) do
+    before = Application.get_env(:local_ledger, :classifier_url)
+    Application.put_env(:local_ledger, :classifier_url, url)
+    on_exit(fn -> Application.put_env(:local_ledger, :classifier_url, before) end)
   end
 
   defp classify(choice) do
-    start_laya(choice)
-    JevClient.classify(%{description: "BLUE HARBOR COFFEE", category: ""})
+    start_classifier(choice)
+    Classifier.classify(%{description: "BLUE HARBOR COFFEE", category: nil, amount: "-5"})
   end
 
-  test "asks with short account names and answers with full ones" do
-    assert {:ok, %{account: "Expenses:Food:Coffee", confidence: 0.9}} = classify("Food:Coffee")
-    assert_received {:asked, %{"questions" => %{"account" => %{"criteria" => options}}}}
-    assert "Food:Coffee" in options
-    refute Enum.any?(options, &String.starts_with?(&1, "Expenses:"))
-    assert Enum.all?(options, &(("Expenses:" <> &1) in JevClient.account_names()))
+  test "sends the description and category, but not the amount" do
+    assert {:ok, %{account: "Expenses:Food:Coffee", confidence: 0.9}} =
+             classify("Expenses:Food:Coffee")
+
+    assert_received {:asked, asked}
+    assert asked == %{"description" => "BLUE HARBOR COFFEE", "bank_category" => ""}
   end
 
-  test "refuses an account that was not offered" do
-    assert {:error, :bad_response} = classify("Expenses:Food:Coffee")
+  test "refuses an account the app does not know" do
+    assert {:error, :bad_response} = classify("Food:Coffee")
   end
 
   describe "a review sent in parts" do
@@ -85,7 +85,7 @@ defmodule LocalLedger.JevClientTest do
     end
 
     test "lists every merchant first, then each guess in the file's order" do
-      start_laya("Food:Coffee")
+      start_classifier("Expenses:Food:Coffee")
       {[review | rest], state} = process(%{"KNOWN" => "Expenses:Gifts"})
 
       assert %{"type" => "review", "rows" => rows, "payments" => [%{"amount" => "9"}]} = review
@@ -105,14 +105,14 @@ defmodule LocalLedger.JevClientTest do
     end
 
     test "asks the model nothing when every merchant is known" do
-      start_laya("Food:Coffee")
+      start_classifier("Expenses:Food:Coffee")
       memory = Map.new(["NEW ONE", "NEW TWO", "KNOWN"], &{&1, "Expenses:Gifts"})
       assert {[%{"type" => "review"}, %{"type" => "review_done"}], _} = process(memory)
       refute_received {:asked, _}
     end
 
-    test "still finishes when laya cannot be reached" do
-      use_laya("http://127.0.0.1:1")
+    test "still finishes when the classifier cannot be reached" do
+      use_classifier("http://127.0.0.1:1")
       {[_review | rest], _} = process(%{})
 
       assert ["failed", "failed", "failed", nil] = Enum.map(rest, & &1["source"])
