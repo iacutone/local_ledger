@@ -9,6 +9,8 @@ defmodule LocalLedger.BatchSocket do
   """
   @behaviour :cowboy_websocket
 
+  require Logger
+
   alias LocalLedger.{Classifier, LedgerCli, Processor}
 
   def init(req, state) do
@@ -130,12 +132,39 @@ defmodule LocalLedger.BatchSocket do
           work.(ws_pid)
         rescue
           e ->
-            message = "An error occurred: #{Exception.message(e)}"
+            log_crash(e, __STACKTRACE__)
+
+            message =
+              "Something went wrong on the server. Please try again. " <>
+                "If it keeps happening, see Help at the bottom of the page."
+
             send(ws_pid, {:send, %{type: "error", message: message}})
         end
       end)
 
     %{state | worker_pid: pid}
+  end
+
+  # Say what failed and where, but never the exception's message or the arguments:
+  # both can hold parts of someone's statement.
+  defp log_crash(exception, stacktrace) do
+    places =
+      Enum.map(stacktrace, fn
+        {module, function, args, location} when is_list(args) ->
+          {module, function, length(args), Keyword.take(location, [:file, :line])}
+
+        {module, function, arity, location} ->
+          {module, function, arity, Keyword.take(location, [:file, :line])}
+
+        {function, args, location} ->
+          arity = if is_list(args), do: length(args), else: args
+          {function, arity, Keyword.take(location, [:file, :line])}
+      end)
+
+    Logger.error(
+      "Processing crashed: #{inspect(exception.__struct__)}\n" <>
+        Exception.format_stacktrace(places)
+    )
   end
 
   # Without this, a worker outlives its closed socket.

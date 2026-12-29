@@ -1,6 +1,8 @@
 defmodule LocalLedger.ClassifierTest do
   use ExUnit.Case
 
+  import ExUnit.CaptureLog
+
   alias LocalLedger.{BatchSocket, Classifier}
 
   defmodule FakeClassifier do
@@ -59,6 +61,23 @@ defmodule LocalLedger.ClassifierTest do
 
   test "refuses an account the app does not know" do
     assert {:error, :bad_response} = classify("Food:Coffee")
+  end
+
+  test "a crash is logged without the statement, and the visitor gets a plain message" do
+    # A result the processor cannot read, so it fails with the statement as an argument.
+    state = %{result: %{groups: "HARBOR COFFEE"}, filename: nil, worker_pid: nil}
+    finish = JSON.encode!(%{action: "finish"})
+
+    log =
+      capture_log(fn ->
+        {:ok, _} = BatchSocket.websocket_handle({:text, finish}, state)
+        assert_receive {:send, %{type: "error", message: "Something went wrong" <> _ = message}}
+        refute message =~ "HARBOR"
+      end)
+
+    assert log =~ "Processing crashed: FunctionClauseError"
+    assert log =~ "LocalLedger.Processor.journal/2"
+    refute log =~ "HARBOR"
   end
 
   describe "a review sent in parts" do
