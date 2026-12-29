@@ -24,7 +24,9 @@ jobs:
           ruby-version: '3.3'
           bundler-cache: true
       - name: Install kamal gem
-        run: gem install kamal
+        # 2.13 needs a newer kamal-proxy, which the server's other sites share.
+        # Before upgrading, run `kamal proxy reboot`; every site drops briefly.
+        run: gem install kamal -v 2.12.0
       - name: Setup SSH
         uses: webfactory/ssh-agent@v0.9.1
         with:
