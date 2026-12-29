@@ -8,7 +8,7 @@ defmodule LocalLedger.LedgerCli do
     journal = prepare(journal)
 
     if String.trim(journal) == "" do
-      {:error, "The AI model returned no journal data."}
+      {:error, "There is no journal data."}
     else
       case executable(opts) do
         nil ->
@@ -21,11 +21,9 @@ defmodule LocalLedger.LedgerCli do
     end
   end
 
-  def download_name(journal, filename \\ nil) do
-    case last_four(journal, filename) do
-      four when is_binary(four) -> "credit-card#{four}.ledger"
-      _ -> "credit-card.ledger"
-    end
+  def download_name(filename, type \\ :card) do
+    prefix = if type == :checking, do: "checking", else: "credit-card"
+    "#{prefix}#{LocalLedger.Statement.last_four(filename)}.ledger"
   end
 
   defp executable(opts) do
@@ -73,18 +71,5 @@ defmodule LocalLedger.LedgerCli do
     |> String.replace(~r/-\$(\d)/, "$-\\1")
     |> String.trim()
     |> Kernel.<>("\n")
-  end
-
-  defp last_four(journal, filename) do
-    cond do
-      match = Regex.run(~r/Liabilities:\s*Credit Card\s+(\d{4})/, journal || "") ->
-        List.last(match)
-
-      match = Regex.run(~r/^[A-Za-z]+(\d{4})/, Path.basename(filename || "")) ->
-        List.last(match)
-
-      true ->
-        nil
-    end
   end
 end

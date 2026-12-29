@@ -1,0 +1,30 @@
+        <p>Upload the CSV from chase.com to <a href="/">Local Ledger</a>, check the account suggested for each merchant, and download a journal that ledger and hledger can read. Card and checking files both work as downloaded.</p>
+
+        <h2>1. Download the CSV</h2>
+        <p>Sign in to chase.com on a computer, open the account, and use the download button above the list of transactions. Choose CSV as the file type and pick your dates.</p>
+
+        <h2>2. Upload it</h2>
+        <p>A Chase card file looks like this. Purchases are negative, and payments and refunds are positive.</p>
+        <pre class="response">Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+01/03/2025,01/05/2025,WHOLEFDS MKT 10234,Groceries,Sale,-82.17,
+01/09/2025,01/10/2025,AMAZON MKTPL*2K4,Shopping,Return,18.99,
+01/15/2025,01/15/2025,Payment Thank You-Mobile,,Payment,500.00,</pre>
+
+        <h2>3. Check the accounts and download the journal</h2>
+        <pre class="response">2025-01-05  2025-01-03; WHOLEFDS MKT 10234; Groceries; Sale  ;
+    ; Checked: yes
+    Expenses:Food:Groceries
+    Liabilities:Credit Card 1234            $-82.17
+
+2025-01-10  2025-01-09; AMAZON MKTPL*2K4; Shopping; Return  ;
+    Expenses:Online Services:Amazon
+    Liabilities:Credit Card 1234            $18.99
+
+2025-01-15  2025-01-15; Payment Thank You-Mobile; Payment  ;
+    Assets:Checking:Bank Account
+    Liabilities:Credit Card 1234            $500.00</pre>
+        <p>The four digits come from Chase's file name, so each card gets its own account. The refund lowers the expense, and the payment moves money from checking to the card instead of counting as spending.</p>
+
+        <h2>Chase checking files</h2>
+        <p>Chase checking exports have different columns: <code>Details</code>, <code>Posting Date</code>, <code>Description</code>, <code>Amount</code>, <code>Type</code>, <code>Balance</code> and <code>Check or Slip #</code>. Local Ledger recognizes them and posts against your checking account.</p>
+        <p>If you import both the card and the checking account, each card payment appears in both files. Leave it out of one of them, or it will count twice.</p>

@@ -38,7 +38,6 @@ jobs:
           cat > .kamal/secrets << EOF
           REGISTRY_USERNAME=${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD=${{ secrets.REGISTRY_PASSWORD }}
-          OLLAMA_BASE_URL=${{ secrets.OLLAMA_BASE_URL }}
           HETZNER_HOST=5.161.60.147
           EOF
           chmod 600 .kamal/secrets
@@ -46,6 +45,12 @@ jobs:
         uses: webfactory/ssh-agent@v0.9.1
         with:
           ssh-private-key: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
+      # Without the model every merchant would become Miscellaneous, so keep the running version.
+      - name: Check that the classifier is running
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new root@5.161.60.147 \
+            'curl -sf http://172.17.0.1:8001/health' ||
+            { echo "::error::The classifier is not ready. Run: bash scripts/deploy_classifier.sh --setup"; exit 1; }
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Deploy

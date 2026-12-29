@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> | Local Ledger</title>
+    <meta name="description" content="<%= description %>">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://local-ledger.com<%= path %>">
+    <link rel="stylesheet" href="/site.css">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta property="og:title" content="<%= title %>">
+    <meta property="og:description" content="<%= description %>">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://local-ledger.com<%= path %>">
+    <meta property="og:image" content="https://local-ledger.com/og-image.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <script defer data-domain="local-ledger.com" src="https://plausible.iacutone.synology.me/js/script.js"></script>
+  </head>
+  <body>
+    <header class="header">
+      <a href="/" class="site-title">Local Ledger</a>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/#banks">Banks</a>
+        <a href="/#privacy">Privacy</a>
+      </nav>
+    </header>
+    <main class="main">
+      <article class="prose" style="margin-top:0;">
+        <h1><%= title %></h1>
+<%= body %>
+        <p><a class="button" href="/">Convert a CSV</a></p>
+      </article>
+    </main>
+    <footer class="hint">
+      More guides:
+      <%= for {other, guide} <- guides, other != path do %><a href="<%= other %>"><%= guide.title %></a> &nbsp; <% end %>
+    </footer>
+  </body>
+</html>
