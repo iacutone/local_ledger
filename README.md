@@ -57,12 +57,12 @@ Your categories, imported account names, bank layouts and fingerprints of earlie
 
 ```bash
 python3 -I scripts/build_eval_set.py ~/ledger priv/data/eval                          # labels from your own ledger files
-~/.laya/venv/bin/python -I scripts/train_laya.py priv/data/eval --out ~/.laya/tuned   # about 9 minutes per epoch on an M1 Pro
+~/.laya/venv/bin/python -I scripts/train_laya.py priv/data/eval --out ~/.laya/tuned   # about 3 minutes per epoch on an M1 Pro
 ```
 
 To retrain on the 1st of each month, run `bash scripts/install_retrain_job.sh`. Save downloaded journals anywhere under `~/ledger`. The job waits for 50 new merchants you ticked, trains, and switches models only if the new one does better on held-out merchants. The old one stays in `~/.laya/tuned-previous`.
 
-`priv/laya/question.json` holds the accounts and the question. The app, training and evaluation all read it, so retrain after changing it. `priv/laya/examples.json` holds well-known merchants for accounts your own history may barely cover: some to train on, others only to check with. Half of the training rows are repeated without a bank category, because many banks give none. The model learns from real transactions: keep it and `priv/data/` private.
+`priv/laya/question.json` holds the accounts and the question. Laya rereads the whole list for every merchant, so it has names only, sent without `Expenses:`; adding descriptions made it three times slower. The app, training and evaluation all read it, so retrain after changing it. `priv/laya/examples.json` holds well-known merchants for accounts your own history may barely cover: some to train on, others only to check with. Half of the training rows are repeated without a bank category, because many banks give none. The model learns from real transactions: keep it and `priv/data/` private.
 
 ## License
 

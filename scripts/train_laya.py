@@ -20,12 +20,11 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import torch
-from eval_laya import ACCOUNTS, ASK, HEAD_MAX_LEN, MAX_LEN, score, tidy, usual
+from eval_laya import ACCOUNTS, ASK, E, HEAD_MAX_LEN, MAX_LEN, OPTIONS, score, tidy, usual
 from laya import train as lt
 from laya.common import collate_items
 
-QUESTION = {"type": "choice", "instructions": ASK, "criteria": ACCOUNTS}
-LABELS = list(QUESTION["criteria"])
+QUESTION = {"type": "choice", "instructions": ASK, "criteria": {name: "" for name in OPTIONS}}
 
 
 def load(path):
@@ -47,7 +46,7 @@ def examples(split):
 
 def items(tok, rows):
     made, skipped = lt.items_from_rows(tok, [
-        {"state": tidy(r["state"]), "questions": {"account": QUESTION}, "expected": {"account": r["label"]}}
+        {"state": tidy(r["state"]), "questions": {"account": QUESTION}, "expected": {"account": r["label"].removeprefix(E)}}
         for r in rows], MAX_LEN, HEAD_MAX_LEN)
     if skipped:
         sys.exit(f"laya could not use some rows: {skipped}")
@@ -71,7 +70,7 @@ def predict(model, tok, made, device):
             logits = lt._forward(model, batch, device, False, True)
             logits = logits.masked_fill(~batch["marker_mask"].to(device).bool(), -1e9)
             top = logits.softmax(-1).max(-1)
-            out += [(LABELS[i], p) for i, p in zip(top.indices.tolist(), top.values.tolist())]
+            out += [(ACCOUNTS[i], p) for i, p in zip(top.indices.tolist(), top.values.tolist())]
     free_memory()
     return out
 
@@ -88,7 +87,7 @@ def main():
     p.add_argument("--base", default="typed-decisions")
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--lr", type=float, default=2.5e-5)
-    p.add_argument("--micro-batch", type=int, default=2, help="rows held in GPU memory at once")
+    p.add_argument("--micro-batch", type=int, default=4, help="rows held in GPU memory at once")
     p.add_argument("--batch", type=int, default=8, help="rows per weight update")
     p.add_argument("--freeze-encoder", action="store_true")
     p.add_argument("--time-only", action="store_true")

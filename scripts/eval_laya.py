@@ -19,6 +19,8 @@ E = "Expenses:"
 # Shared with LocalLedger.JevClient, so training and evaluation match the app.
 QUESTION = json.loads((pathlib.Path(__file__).resolve().parent.parent / "priv/laya/question.json").read_text())
 ASK, ACCOUNTS = QUESTION["instructions"], QUESTION["accounts"]
+# laya rereads this list for every merchant, so leaving out "Expenses:" makes each one faster.
+OPTIONS = [name.removeprefix(E) for name in ACCOUNTS]
 MAX_LEN, HEAD_MAX_LEN = 1024, 896  # keep in step with LocalLedger.JevClient
 # Plausible accounts for each bank category, most usual first.
 CANDIDATES = {
@@ -60,14 +62,14 @@ def score(rows, predictions):
 
 def body(model, state):
     return {"model": model, "max_len": MAX_LEN, "head_max_len": HEAD_MAX_LEN, "state": tidy(state),
-            "questions": {"account": {"type": "choice", "instructions": ASK, "criteria": ACCOUNTS}}}
+            "questions": {"account": {"type": "choice", "instructions": ASK, "criteria": OPTIONS}}}
 
 
 def ask(url, model, state):
     request = urllib.request.Request(url + "/v1/systemone", json.dumps(body(model, state)).encode(),
                                      {"content-type": "application/json"})
     answer = json.load(urllib.request.urlopen(request, timeout=30))["answers"]["account"]
-    return answer["choice"], answer["answer_confidence"]
+    return E + answer["choice"], answer["answer_confidence"]
 
 
 def main():

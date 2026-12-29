@@ -13,6 +13,11 @@ defmodule LocalLedger.JevClient do
   @external_resource @question_path
   @question @question_path |> File.read!() |> JSON.decode!()
 
+  # laya rereads every option for every merchant, so the shared prefix is left out
+  # of the question and added back to the answer. Keep in step with eval_laya.py.
+  @prefix "Expenses:"
+  @options Enum.map(@question["accounts"], &String.replace_prefix(&1, @prefix, ""))
+
   # laya splits its token budget across all options and silently cuts each one
   # short, so the budget must fit every account. Keep in step with eval_laya.py.
   @max_len 1024
@@ -20,7 +25,7 @@ defmodule LocalLedger.JevClient do
 
   @doc "Accounts to offer in the UI. The model picks only from the question's list."
   @spec account_names() :: [String.t()]
-  def account_names, do: Enum.sort(["Assets:Cash" | Map.keys(@question["accounts"])])
+  def account_names, do: Enum.sort(["Assets:Cash" | @question["accounts"]])
 
   @doc """
   Returns the model's best account and its probability.
@@ -41,7 +46,7 @@ defmodule LocalLedger.JevClient do
           "account" => %{
             "type" => "choice",
             "instructions" => @question["instructions"],
-            "criteria" => @question["accounts"]
+            "criteria" => @options
           }
         }
       })
@@ -88,8 +93,8 @@ defmodule LocalLedger.JevClient do
   defp parse_response(body) do
     with {:ok, %{"answers" => %{"account" => answer}}} <- JSON.decode(body),
          %{"choice" => account, "answer_confidence" => confidence}
-         when is_binary(account) and is_number(confidence) <- answer do
-      {:ok, %{account: account, confidence: confidence * 1.0}}
+         when account in @options and is_number(confidence) <- answer do
+      {:ok, %{account: @prefix <> account, confidence: confidence * 1.0}}
     else
       _ ->
         Logger.warning("Unexpected response shape from laya-serve")
